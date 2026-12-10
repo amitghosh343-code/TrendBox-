@@ -1,0 +1,24 @@
+name: Unzip Starter Project
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract starter zip
+        run: |
+          if [ -f "trend-box-starter.zip" ]; then
+            unzip -o trend-box-starter.zip -d _tmp
+            cp -rf _tmp/trend-box-starter/. .
+            rm -rf _tmp trend-box-starter.zip .env
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "Extract TREND BOX starter files"
+            git push
+          fi
+          
