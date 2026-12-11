@@ -673,6 +673,37 @@ export default function App() {
       // Ignore email webhook errors
     }
 
+    // Fire-and-forget Telegram Bot notification
+    try {
+      const tgItems = cart
+        .map((c) => `• ${c.name} (${c.variantLabel}) x${c.quantity} = ৳${c.priceBdt * c.quantity}`)
+        .join('\n');
+      const tgText = [
+        `🛍️ NEW TREND BOX ORDER`,
+        `Order ID: ${newOrder.orderNumber}`,
+        `👤 ${newOrder.customerName}`,
+        `📞 ${newOrder.phone}`,
+        `📍 ${newOrder.address}, ${newOrder.district} (${newOrder.zoneLabel})`,
+        `📦 Items:\n${tgItems}`,
+        newOrder.discountBdt > 0 ? `🏷️ 10% Combo Discount: -৳${newOrder.discountBdt}` : null,
+        `🚚 Shipping: ৳${newOrder.shippingBdt}`,
+        `💰 Total COD: ৳${newOrder.totalBdt}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      fetch('https://api.telegram.org/bot9165301042:AAFKtFOgY__H4nwvadMIczaAvXsefd_d9lc/sendMessage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: '7870308254',
+          text: tgText,
+        }),
+      }).catch(() => {});
+    } catch {
+      // Ignore Telegram notification errors
+    }
+
     setOrders((prev) => [newOrder, ...prev]);
     setLatestOrder(newOrder);
     setTrackedOrder(newOrder);
