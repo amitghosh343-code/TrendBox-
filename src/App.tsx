@@ -678,26 +678,20 @@ export default function App() {
       const tgItems = cart
         .map((c) => `• ${c.name} (${c.variantLabel}) x${c.quantity} = ৳${c.priceBdt * c.quantity}`)
         .join('\n');
-      const tgText = [
-        `🛍️ NEW TREND BOX ORDER`,
-        `Order ID: ${newOrder.orderNumber}`,
-        `👤 ${newOrder.customerName}`,
-        `📞 ${newOrder.phone}`,
-        `📍 ${newOrder.address}, ${newOrder.district} (${newOrder.zoneLabel})`,
-        `📦 Items:\n${tgItems}`,
-        newOrder.discountBdt > 0 ? `🏷️ 10% Combo Discount: -৳${newOrder.discountBdt}` : null,
-        `🚚 Shipping: ৳${newOrder.shippingBdt}`,
-        `💰 Total COD: ৳${newOrder.totalBdt}`,
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-      fetch('https://api.telegram.org/bot9165301042:AAFKtFOgY__H4nwvadMIczaAvXsefd_d9lc/sendMessage', {
+      fetch('/api/order-notify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          chat_id: '7870308254',
-          text: tgText,
+          orderNumber: newOrder.orderNumber,
+          customerName: newOrder.customerName,
+          phone: newOrder.phone,
+          address: newOrder.address,
+          district: newOrder.district,
+          zoneLabel: newOrder.zoneLabel,
+          itemsText: tgItems,
+          discountBdt: newOrder.discountBdt,
+          shippingBdt: newOrder.shippingBdt,
+          totalBdt: newOrder.totalBdt,
         }),
       }).catch(() => {});
     } catch {
