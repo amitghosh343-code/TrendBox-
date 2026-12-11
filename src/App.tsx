@@ -333,6 +333,7 @@ export default function App() {
   useEffect(() => {
     let active = true;
     async function loadFromSupabase() {
+      if (!supabase) return;
       try {
         const { data, error } = await supabase
           .from('products')
@@ -364,7 +365,7 @@ export default function App() {
               sku: v.sku,
             })),
           }));
-          if (mapped.length > 0 && mapped[0].variants.length > 0) {
+          if (mapped.length > 0 && mapped.every((m) => m.variants.length > 0)) {
             setProducts(mapped);
           }
         }
@@ -530,6 +531,7 @@ export default function App() {
 
     // Try saving directly to Supabase via RPC if configured
     try {
+      if (supabase) {
       const { data, error } = await supabase.rpc('create_cod_order', {
         p_customer_name: checkoutName.trim(),
         p_phone: checkoutPhone.trim(),
@@ -544,6 +546,7 @@ export default function App() {
       });
       if (!error && data?.order_number) {
         generatedOrderNumber = data.order_number;
+      }
       }
     } catch {
       // Fallback to local session order if RPC not installed yet
@@ -600,7 +603,7 @@ export default function App() {
   // RENDER HELPERS
   // ==========================================================================
   const ProductCard = ({ product }: { product: Product }) => {
-    const activeVarId = cardVariantMap[product.id] || product.variants[0].id;
+    const activeVarId = cardVariantMap[product.id] || product.variants[0]?.id || '';
     const activeVar = product.variants.find((v) => v.id === activeVarId) || product.variants[0];
     const totalStock = product.variants.reduce((sum, v) => sum + v.stock, 0);
     const discountPct = product.compareAtBdt

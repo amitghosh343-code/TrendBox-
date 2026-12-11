@@ -1,12 +1,20 @@
-// Frontend Supabase Client (Uses ONLY public anon key)
-// Install: npm install @supabase/supabase-js
-import { createClient } from '@supabase/supabase-js';
+// Frontend Supabase Client (Uses ONLY public publishable/anon key)
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+const supabaseUrl =
+  (import.meta.env.VITE_SUPABASE_URL as string) ||
+  'https://iepfyaqebowpzgxnfxow.supabase.co';
+const supabaseAnonKey =
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string) ||
+  'sb_publishable_M3L08vSDdZUSEns_eGjrLA_CR6rKWIj';
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  console.warn('TREND BOX: Supabase env vars missing. Running in demo mode.');
+let client: SupabaseClient | null = null;
+try {
+  if (supabaseUrl && supabaseAnonKey) {
+    client = createClient(supabaseUrl, supabaseAnonKey);
+  }
+} catch (err) {
+  console.warn('TREND BOX: Supabase init skipped:', err);
 }
 
-export const supabase = createClient(supabaseUrl || '', supabaseAnonKey || '');
+export const supabase = client;
