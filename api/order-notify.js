@@ -7,7 +7,7 @@ export default async function handler(req, res) {
   try {
     const botToken =
       process.env.TELEGRAM_BOT_TOKEN ||
-      '9165301042:AAFKtFOgY__H4nwvadMIczaAvXsefd_d9lc';
+      '9116463352:AAErjrP4LsJqXMjDnpKUENJX5bEpJnIZ9JI';
     const chatId = process.env.TELEGRAM_CHAT_ID || '7870308254';
 
     let text = '✅ TREND BOX Telegram Alert Test Successful!';
