@@ -1709,17 +1709,41 @@ export default function App() {
           Questions about bag colors, combo discounts, or delivery in Bangladesh? Reach our support desk.
         </p>
         <div className="space-y-3 pt-2 text-sm">
+          <a
+            href="tel:+8801616396889"
+            className="flex items-center gap-3 p-3 bg-zinc-50 hover:bg-zinc-100 rounded-xl border border-zinc-200 transition"
+          >
+            <Phone className="w-4 h-4 text-orange-500 shrink-0" />
+            <span>+880 1616-396889 (Call / WhatsApp)</span>
+          </a>
+          <a
+            href="mailto:trendbox.bd@gmail.com"
+            className="flex items-center gap-3 p-3 bg-zinc-50 hover:bg-zinc-100 rounded-xl border border-zinc-200 transition"
+          >
+            <Mail className="w-4 h-4 text-orange-500 shrink-0" />
+            <span>trendbox.bd@gmail.com</span>
+          </a>
           <div className="flex items-center gap-3 p-3 bg-zinc-50 rounded-xl border border-zinc-200">
-            <Phone className="w-4 h-4 text-orange-500" />
-            <span>+880 1700-000000 (Sat–Thu, 10 AM – 8 PM)</span>
+            <MapPin className="w-4 h-4 text-orange-500 shrink-0" />
+            <span>Uttara, Dhaka-1230, Bangladesh</span>
           </div>
-          <div className="flex items-center gap-3 p-3 bg-zinc-50 rounded-xl border border-zinc-200">
-            <Mail className="w-4 h-4 text-orange-500" />
-            <span>support@trendboxbd.com</span>
-          </div>
-          <div className="flex items-center gap-3 p-3 bg-zinc-50 rounded-xl border border-zinc-200">
-            <MapPin className="w-4 h-4 text-orange-500" />
-            <span>Dhaka Fulfillment Hub, Bangladesh</span>
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <a
+              href="https://wa.me/8801616396889"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
+            >
+              WhatsApp Chat
+            </a>
+            <a
+              href="https://www.facebook.com/share/1dXpzfiCiw/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition"
+            >
+              Facebook Page
+            </a>
           </div>
         </div>
       </div>
@@ -2000,8 +2024,27 @@ export default function App() {
               TREND <span className="text-orange-500">BOX</span>
             </div>
             <p className="text-xs text-zinc-400 leading-relaxed">
-              Unbox What’s Trending. Stylish ladies’ bags & everyday essentials delivered all over Bangladesh.
+              Unbox What’s Trending. Stylish ladies’ bags delivered all over Bangladesh from Uttara, Dhaka-1230.
             </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <a
+                href="https://wa.me/8801616396889"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-orange-500 text-[11px] font-semibold text-zinc-200 transition"
+              >
+                WhatsApp: 01616-396889
+              </a>
+              <a
+                href="https://www.facebook.com/share/1dXpzfiCiw/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-orange-500 text-[11px] font-semibold text-zinc-200 transition"
+              >
+                Facebook Page
+              </a>
+            </div>
+            <p className="text-[11px] text-zinc-500">trendbox.bd@gmail.com</p>
           </div>
 
           <div className="space-y-2 text-xs">
