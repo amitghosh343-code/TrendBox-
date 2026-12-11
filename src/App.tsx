@@ -328,6 +328,12 @@ export default function App() {
   const [contactSubmitted, setContactSubmitted] = useState<boolean>(false);
   const [contactForm, setContactForm] = useState({ name: '', phone: '', topic: 'Order Support', message: '' });
   const [accountTab, setAccountTab] = useState<'orders' | 'profile' | 'addresses'>('orders');
+  const [adminUserEmail, setAdminUserEmail] = useState<string | null>(null);
+  const [adminEmailInput, setAdminEmailInput] = useState<string>('trendbox.bd@gmail.com');
+  const [adminPasswordInput, setAdminPasswordInput] = useState<string>('');
+  const [adminAuthError, setAdminAuthError] = useState<string>('');
+  const [adminLoading, setAdminLoading] = useState<boolean>(false);
+  const [liveAdminOrders, setLiveAdminOrders] = useState<any[]>([]);
 
   // Optional live Supabase product sync (uses REAL_PRODUCTS as instant initial state)
   useEffect(() => {
@@ -374,10 +380,80 @@ export default function App() {
       }
     }
     loadFromSupabase();
+    if (supabase) {
+      supabase.auth.getSession().then(({ data }) => {
+        if (data?.session?.user?.email) {
+          setAdminUserEmail(data.session.user.email);
+        }
+      });
+    }
     return () => {
       active = false;
     };
   }, []);
+
+  const fetchLiveAdminOrders = async () => {
+    if (!supabase) return;
+    setAdminLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .select('*, order_items(*)')
+        .order('created_at', { ascending: false });
+      if (error) {
+        setAdminAuthError(error.message);
+      } else if (data) {
+        setLiveAdminOrders(data);
+        setAdminAuthError('');
+      }
+    } finally {
+      setAdminLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (page === 'admin' && adminUserEmail) {
+      fetchLiveAdminOrders();
+    }
+  }, [page, adminUserEmail]);
+
+  const handleAdminLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase) return;
+    setAdminAuthError('');
+    setAdminLoading(true);
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: adminEmailInput.trim(),
+        password: adminPasswordInput,
+      });
+      if (error) {
+        setAdminAuthError(error.message);
+      } else if (data?.user?.email) {
+        setAdminUserEmail(data.user.email);
+        setAdminPasswordInput('');
+        showToast('Admin signed in');
+      }
+    } finally {
+      setAdminLoading(false);
+    }
+  };
+
+  const handleAdminStatusChange = async (orderId: string, nextStatus: string) => {
+    if (!supabase) return;
+    const { error } = await supabase
+      .from('orders')
+      .update({ order_status: nextStatus })
+      .eq('id', orderId);
+    if (error) {
+      showToast('Failed: ' + error.message);
+    } else {
+      setLiveAdminOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, order_status: nextStatus } : o))
+      );
+      showToast('Order status updated');
+    }
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -572,6 +648,30 @@ export default function App() {
       shippingBdt: shippingFee,
       totalBdt: orderTotal,
     };
+
+    // Fire-and-forget email notification to trendbox.bd@gmail.com
+    try {
+      const itemSummary = cart
+        .map((c) => `${c.name} (${c.variantLabel}) x${c.quantity} = ৳${c.priceBdt * c.quantity}`)
+        .join(' | ');
+      fetch('https://formsubmit.co/ajax/trendbox.bd@gmail.com', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          _subject: `New TREND BOX Order ${newOrder.orderNumber} (৳${newOrder.totalBdt})`,
+          Order_ID: newOrder.orderNumber,
+          Customer: newOrder.customerName,
+          Phone: newOrder.phone,
+          Address: `${newOrder.address}, ${newOrder.district} (${newOrder.zoneLabel})`,
+          Items: itemSummary,
+          Discount: newOrder.discountBdt > 0 ? `-৳${newOrder.discountBdt} (10% Combo)` : '৳0',
+          Shipping: `৳${newOrder.shippingBdt}`,
+          Total_COD: `৳${newOrder.totalBdt}`,
+        }),
+      }).catch(() => {});
+    } catch {
+      // Ignore email webhook errors
+    }
 
     setOrders((prev) => [newOrder, ...prev]);
     setLatestOrder(newOrder);
@@ -1514,6 +1614,18 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <a
+              href={`https://wa.me/8801616396889?text=${encodeURIComponent(
+                `Hello TREND BOX! My Order ID: ${order.orderNumber}\nName: ${order.customerName}\nPhone: ${order.phone}\nAddress: ${order.address}, ${order.district}\nItems: ${order.items
+                  .map((i) => `${i.name} (${i.variantLabel}) x${i.quantity}`)
+                  .join(', ')}\nTotal COD: ৳${order.totalBdt}`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors"
+            >
+              Send Order on WhatsApp
+            </a>
             <button
               type="button"
               onClick={() => navigate('tracking')}
@@ -1861,18 +1973,42 @@ export default function App() {
       <div className="bg-zinc-950 text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-orange-400">
-            Admin Architecture
+            TREND BOX Admin
           </span>
-          <h1 className="text-xl sm:text-2xl font-extrabold">TREND BOX Operations Console</h1>
+          <h1 className="text-xl sm:text-2xl font-extrabold">Operations & Live Orders</h1>
           <p className="text-xs text-zinc-400 mt-1">
-            8 color variants active (20 pcs each) • Connect Supabase Auth admin role for live management.
+            {adminUserEmail
+              ? `Signed in as ${adminUserEmail}`
+              : 'Sign in with your Supabase Admin account to view and manage live customer orders.'}
           </p>
         </div>
+        {adminUserEmail && (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={fetchLiveAdminOrders}
+              className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-xs font-bold text-white"
+            >
+              {adminLoading ? 'Refreshing...' : 'Refresh Orders'}
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await supabase?.auth.signOut();
+                setAdminUserEmail(null);
+                setLiveAdminOrders([]);
+              }}
+              className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200"
+            >
+              Sign Out
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Session Orders', value: orders.length.toString() },
+          { label: adminUserEmail ? 'Live Orders' : 'Session Orders', value: (adminUserEmail ? liveAdminOrders.length : orders.length).toString() },
           { label: 'Active SKUs', value: products.reduce((s, p) => s + p.variants.length, 0).toString() },
           { label: 'Total Stock', value: `${products.reduce((s, p) => s + p.variants.reduce((x, v) => x + v.stock, 0), 0)} pcs` },
           { label: 'Combo Rule', value: '2+ Bags = 10% Off' },
@@ -1883,6 +2019,97 @@ export default function App() {
           </div>
         ))}
       </div>
+
+      {!adminUserEmail ? (
+        <form onSubmit={handleAdminLogin} className="bg-white border border-zinc-200 rounded-2xl p-6 max-w-md space-y-4">
+          <div className="flex items-center gap-2">
+            <Lock className="w-4 h-4 text-orange-500" />
+            <h2 className="font-bold text-base text-zinc-950">Admin Sign In (Supabase Auth)</h2>
+          </div>
+          {adminAuthError && (
+            <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-2.5">
+              {adminAuthError}
+            </p>
+          )}
+          <input
+            type="email"
+            required
+            value={adminEmailInput}
+            onChange={(e) => setAdminEmailInput(e.target.value)}
+            placeholder="Admin Email"
+            className="w-full px-3.5 py-2.5 text-sm border border-zinc-300 rounded-xl"
+          />
+          <input
+            type="password"
+            required
+            value={adminPasswordInput}
+            onChange={(e) => setAdminPasswordInput(e.target.value)}
+            placeholder="Password"
+            className="w-full px-3.5 py-2.5 text-sm border border-zinc-300 rounded-xl"
+          />
+          <button
+            type="submit"
+            disabled={adminLoading}
+            className="w-full py-2.5 rounded-xl bg-zinc-950 hover:bg-orange-500 text-white text-sm font-bold transition-colors"
+          >
+            {adminLoading ? 'Signing in...' : 'Sign In to View Live Orders'}
+          </button>
+        </form>
+      ) : (
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4">
+          <h2 className="font-bold text-base text-zinc-950">Customer Orders ({liveAdminOrders.length})</h2>
+          {adminAuthError && (
+            <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">
+              {adminAuthError} — Make sure your user UUID is added to public.admin_users in Supabase.
+            </p>
+          )}
+          {liveAdminOrders.length === 0 ? (
+            <p className="text-sm text-zinc-500">No orders found yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {liveAdminOrders.map((o) => (
+                <div key={o.id} className="border border-zinc-200 rounded-xl p-4 space-y-2 text-xs sm:text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-mono font-bold text-zinc-950">{o.order_number}</span>
+                      <span className="ml-2 text-zinc-500">• {o.customer_name} ({o.phone})</span>
+                    </div>
+                    <select
+                      value={o.order_status}
+                      onChange={(e) => handleAdminStatusChange(o.id, e.target.value)}
+                      className="px-2.5 py-1 rounded-lg border border-zinc-300 text-xs font-bold bg-zinc-50"
+                    >
+                      <option value="pending_confirmation">Pending Confirmation</option>
+                      <option value="confirmed">Confirmed</option>
+                      <option value="packed">Packed</option>
+                      <option value="in_transit">In Transit</option>
+                      <option value="delivered">Delivered</option>
+                      <option value="cancelled">Cancelled</option>
+                    </select>
+                  </div>
+                  <p className="text-xs text-zinc-600">
+                    {o.street_address}, {o.district} ({o.shipping_zone_id})
+                  </p>
+                  {Array.isArray(o.order_items) && o.order_items.length > 0 && (
+                    <div className="text-xs text-zinc-700 bg-zinc-50 rounded-lg p-2 space-y-1">
+                      {o.order_items.map((it: any) => (
+                        <div key={it.id} className="flex justify-between">
+                          <span>{it.product_name} ({it.variant_label}) × {it.quantity}</span>
+                          <span className="font-semibold">৳{it.unit_price_bdt * it.quantity}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex justify-between font-bold text-zinc-950 pt-1">
+                    <span>Discount: -৳{o.discount_bdt || 0} • Shipping: ৳{o.shipping_bdt}</span>
+                    <span className="text-orange-600">Total COD: ৳{o.total_bdt}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 
