@@ -405,7 +405,10 @@ export default function App() {
   }, []);
 
   const fetchLiveAdminOrders = async () => {
-    if (!supabase) return;
+    if (!supabase) {
+      setAdminAuthError('Supabase client not initialized.');
+      return;
+    }
     setAdminLoading(true);
     try {
       const { data, error } = await supabase
@@ -418,6 +421,8 @@ export default function App() {
         setLiveAdminOrders(data);
         setAdminAuthError('');
       }
+    } catch (err: any) {
+      setAdminAuthError(err?.message || 'Failed to load orders.');
     } finally {
       setAdminLoading(false);
     }
@@ -431,7 +436,10 @@ export default function App() {
 
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!supabase) return;
+    if (!supabase) {
+      setAdminAuthError('Supabase client not initialized.');
+      return;
+    }
     setAdminAuthError('');
     setAdminLoading(true);
     try {
@@ -441,11 +449,15 @@ export default function App() {
       });
       if (error) {
         setAdminAuthError(error.message);
-      } else if (data?.user?.email) {
-        setAdminUserEmail(data.user.email);
+      } else if (data?.user) {
+        setAdminUserEmail(data.user.email || adminEmailInput.trim());
         setAdminPasswordInput('');
         showToast('Admin signed in');
+      } else {
+        setAdminAuthError('No user session returned. Check email confirmation.');
       }
+    } catch (err: any) {
+      setAdminAuthError(err?.message || 'Sign in failed. Please try again.');
     } finally {
       setAdminLoading(false);
     }
