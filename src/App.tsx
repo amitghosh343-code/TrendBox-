@@ -25,7 +25,15 @@ import {
   Filter,
   Tag,
 } from 'lucide-react';
-import { supabase } from './lib/supabase';
+import { createClient } from '@supabase/supabase-js';
+import { supabase as libSupabase } from './lib/supabase';
+
+const supabase =
+  libSupabase ||
+  createClient(
+    'https://iepfyaqebowpzgxnfxow.supabase.co',
+    'sb_publishable_M3L08vSDdZUSEns_eGjrLA_CR6rKWIj'
+  );
 
 const WhatsAppIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
