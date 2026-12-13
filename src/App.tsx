@@ -27,6 +27,18 @@ import {
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 
+const WhatsAppIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+    <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.82 14.01c-.24.68-1.41 1.3-1.95 1.38-.51.08-1.16.11-1.87-.12-.44-.14-1-.33-1.71-.64-3.01-1.3-4.97-4.34-5.12-4.54-.15-.2-1.22-1.63-1.22-3.1 0-1.48.77-2.2 1.05-2.5.27-.3.6-.38.8-.38.2 0 .4 0 .57.01.18.01.43-.07.67.51.24.59.84 2.05.91 2.2.08.15.13.33.03.53-.1.2-.15.33-.3.5-.15.18-.32.39-.45.52-.15.15-.31.31-.13.61.18.3.79 1.3 1.7 2.11 1.17 1.04 2.15 1.37 2.45 1.52.3.15.48.13.66-.08.18-.2.75-.88.95-1.18.2-.3.4-.25.67-.15.27.1 1.75.83 2.05.98.3.15.5.22.57.35.08.12.08.72-.16 1.4z" />
+  </svg>
+);
+
+const FacebookIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+    <path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.91h2.54V9.84c0-2.52 1.49-3.91 3.78-3.91 1.09 0 2.24.2 2.24.2v2.47H15.2c-1.24 0-1.63.77-1.63 1.57v1.89h2.78l-.44 2.91h-2.34V22c4.78-.76 8.43-4.92 8.43-9.94z" />
+  </svg>
+);
+
 // ============================================================================
 // TYPES & INTERFACES (Matches Supabase PostgreSQL Schema)
 // ============================================================================
@@ -329,7 +341,7 @@ export default function App() {
   const [contactForm, setContactForm] = useState({ name: '', phone: '', topic: 'Order Support', message: '' });
   const [accountTab, setAccountTab] = useState<'orders' | 'profile' | 'addresses'>('orders');
   const [adminUserEmail, setAdminUserEmail] = useState<string | null>(null);
-  const [adminEmailInput, setAdminEmailInput] = useState<string>('trendbox.bd@gmail.com');
+  const [adminEmailInput, setAdminEmailInput] = useState<string>('shoptrendbox.bd@gmail.com');
   const [adminPasswordInput, setAdminPasswordInput] = useState<string>('');
   const [adminAuthError, setAdminAuthError] = useState<string>('');
   const [adminLoading, setAdminLoading] = useState<boolean>(false);
@@ -649,12 +661,12 @@ export default function App() {
       totalBdt: orderTotal,
     };
 
-    // Fire-and-forget email notification to trendbox.bd@gmail.com
+    // Fire-and-forget email notification to shoptrendbox.bd@gmail.com
     try {
       const itemSummary = cart
         .map((c) => `${c.name} (${c.variantLabel}) x${c.quantity} = ৳${c.priceBdt * c.quantity}`)
         .join(' | ');
-      fetch('https://formsubmit.co/ajax/trendbox.bd@gmail.com', {
+      fetch('https://formsubmit.co/ajax/shoptrendbox.bd@gmail.com', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
@@ -1647,9 +1659,10 @@ export default function App() {
               )}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors"
             >
-              Send Order on WhatsApp
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
+              <span>Send Order on WhatsApp</span>
             </a>
             <button
               type="button"
@@ -1854,11 +1867,11 @@ export default function App() {
             <span>+880 1616-396889 (Call / WhatsApp)</span>
           </a>
           <a
-            href="mailto:trendbox.bd@gmail.com"
+            href="mailto:shoptrendbox.bd@gmail.com"
             className="flex items-center gap-3 p-3 bg-zinc-50 hover:bg-zinc-100 rounded-xl border border-zinc-200 transition"
           >
             <Mail className="w-4 h-4 text-orange-500 shrink-0" />
-            <span>trendbox.bd@gmail.com</span>
+            <span>shoptrendbox.bd@gmail.com</span>
           </a>
           <div className="flex items-center gap-3 p-3 bg-zinc-50 rounded-xl border border-zinc-200">
             <MapPin className="w-4 h-4 text-orange-500 shrink-0" />
@@ -1871,7 +1884,8 @@ export default function App() {
               rel="noopener noreferrer"
               className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
             >
-              WhatsApp Chat
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
+              <span>WhatsApp Chat</span>
             </a>
             <a
               href="https://www.facebook.com/share/1dXpzfiCiw/"
@@ -1879,7 +1893,8 @@ export default function App() {
               rel="noopener noreferrer"
               className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition"
             >
-              Facebook Page
+              <FacebookIcon className="w-4 h-4 shrink-0" />
+              <span>Facebook Page</span>
             </a>
           </div>
         </div>
@@ -2283,20 +2298,22 @@ export default function App() {
                 href="https://wa.me/8801616396889"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-orange-500 text-[11px] font-semibold text-zinc-200 transition"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-emerald-500 text-[11px] font-semibold text-zinc-200 transition"
               >
-                WhatsApp: 01616-396889
+                <WhatsAppIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>01616-396889</span>
               </a>
               <a
                 href="https://www.facebook.com/share/1dXpzfiCiw/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-orange-500 text-[11px] font-semibold text-zinc-200 transition"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-blue-500 text-[11px] font-semibold text-zinc-200 transition"
               >
-                Facebook Page
+                <FacebookIcon className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <span>Facebook Page</span>
               </a>
             </div>
-            <p className="text-[11px] text-zinc-500">trendbox.bd@gmail.com</p>
+            <p className="text-[11px] text-zinc-500">shoptrendbox.bd@gmail.com</p>
           </div>
 
           <div className="space-y-2 text-xs">
