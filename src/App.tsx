@@ -453,7 +453,7 @@ export default function App() {
       let { data, error } = await supabase.rpc('create_cod_order', payloadWithIdempotency);
 
       // Backward compatibility if DB has 7-param signature prior to migration 002
-      if (error && /function .*create_cod_order.* does not exist/i.test(error.message || '')) {
+      if (error && /create_cod_order/i.test(error.message || '') && /(does not exist|could not find the function|schema cache)/i.test(error.message || '')) {
         const { p_idempotency_key: _ignored, ...legacyPayload } = payloadWithIdempotency;
         const retry = await supabase.rpc('create_cod_order', legacyPayload);
         data = retry.data;
