@@ -178,8 +178,37 @@ test('api/order-notify: validates required fields and forwards sanitized payload
 
   assert.equal(okRes.state.statusCode, 200);
   assert.equal(okRes.state.body.ok, true);
+  assert.equal(okRes.state.body.channels.telegram.ok, true);
   assert.ok(capturedUrl.includes('botdummy-token/sendMessage'));
   assert.equal(capturedPayload.chat_id, '123456');
   assert.ok(capturedPayload.text.includes('TB-202612-ABC123'));
   assert.ok(capturedPayload.text.includes('1240'));
+});
+
+test('api/order-notify: supports CallMeBot WhatsApp and Resend Email channels', async () => {
+  process.env.CALLMEBOT_API_KEY = 'cb-key-123';
+  process.env.WHATSAPP_ALERT_PHONE = '8801616396889';
+  process.env.RESEND_API_KEY = 're_test_123';
+
+  const origFetch = globalThis.fetch;
+  const calledUrls = [];
+  globalThis.fetch = async (url) => {
+    calledUrls.push(String(url));
+    return { ok: true, status: 200, json: async () => ({ id: 'ok' }) };
+  };
+
+  const res = createMockRes();
+  await orderNotifyHandler({ method: 'GET', query: { test: '1' }, url: '/api/order-notify?test=1' }, res);
+
+  globalThis.fetch = origFetch;
+  delete process.env.CALLMEBOT_API_KEY;
+  delete process.env.WHATSAPP_ALERT_PHONE;
+  delete process.env.RESEND_API_KEY;
+
+  assert.equal(res.state.statusCode, 200);
+  assert.equal(res.state.body.ok, true);
+  assert.equal(res.state.body.channels.whatsapp.ok, true);
+  assert.equal(res.state.body.channels.email.ok, true);
+  assert.ok(calledUrls.some((u) => u.includes('api.callmebot.com/whatsapp.php')));
+  assert.ok(calledUrls.some((u) => u.includes('api.resend.com/emails')));
 });

@@ -50,6 +50,7 @@ import {
   FAQ_ITEMS,
 } from './data/catalog';
 import { trackEvent } from './lib/analytics';
+import { TRANSLATIONS, type Lang } from './lib/i18n';
 
 const WhatsAppIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
@@ -126,8 +127,16 @@ export default function App() {
   const [contactForm, setContactForm] = useState({ name: '', phone: '', topic: 'Order Support', message: '' });
   const [accountTab, setAccountTab] = useState<'orders' | 'profile' | 'addresses'>('orders');
 
+  const [lang, setLang] = useState<Lang>('en');
+  const t = TRANSLATIONS[lang];
+
   // Admin state
   const [adminUserEmail, setAdminUserEmail] = useState<string | null>(null);
+  const [adminTab, setAdminTab] = useState<'orders' | 'inventory'>('orders');
+  const [adminOrderSearch, setAdminOrderSearch] = useState<string>('');
+  const [adminStatusFilter, setAdminStatusFilter] = useState<string>('all');
+  const [inventoryEdits, setInventoryEdits] = useState<Record<string, { stock: number; priceBdt: number }>>({});
+  const [savingVariantId, setSavingVariantId] = useState<string | null>(null);
   const [adminEmailInput, setAdminEmailInput] = useState<string>('shoptrendbox.bd@gmail.com');
   const [adminPasswordInput, setAdminPasswordInput] = useState<string>('');
   const [adminAuthError, setAdminAuthError] = useState<string>('');
@@ -270,6 +279,39 @@ export default function App() {
       );
       showToast('Order status updated');
     }
+  };
+
+  const handleAdminVariantSave = async (productId: string, variant: ProductVariant) => {
+    if (!supabase) return;
+    const edited = inventoryEdits[variant.id] || { stock: variant.stock, priceBdt: variant.priceBdt };
+    const nextStock = Math.max(0, Math.round(Number(edited.stock) || 0));
+    const nextPrice = Math.max(0, Math.round(Number(edited.priceBdt) || 0));
+
+    setSavingVariantId(variant.id);
+    const { error } = await supabase
+      .from('product_variants')
+      .update({ stock: nextStock, price_bdt: nextPrice })
+      .eq('sku', variant.sku);
+    setSavingVariantId(null);
+
+    if (error) {
+      showToast('Update failed: ' + error.message);
+      return;
+    }
+
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === productId
+          ? {
+              ...p,
+              variants: p.variants.map((v) =>
+                v.id === variant.id ? { ...v, stock: nextStock, priceBdt: nextPrice } : v
+              ),
+            }
+          : p
+      )
+    );
+    showToast(`Updated ${variant.sku} (${nextStock} pcs • ৳${nextPrice})`);
   };
 
   const showToast = (msg: string) => {
@@ -554,6 +596,15 @@ export default function App() {
       // Ignore Telegram webhook errors
     }
 
+    setProducts((prev) =>
+      prev.map((p) => ({
+        ...p,
+        variants: p.variants.map((v) => {
+          const ordered = cart.find((c) => c.sku === v.sku);
+          return ordered ? { ...v, stock: Math.max(0, v.stock - ordered.quantity) } : v;
+        }),
+      }))
+    );
     setOrders((prev) => [newOrder, ...prev]);
     setLatestOrder(newOrder);
     setTrackedOrder(newOrder);
@@ -772,7 +823,7 @@ export default function App() {
                 onClick={() => addToCart(product, activeVar, 1, false)}
                 className="px-3 py-2.5 rounded-xl border border-zinc-900 text-zinc-950 text-xs font-semibold hover:bg-zinc-100 disabled:opacity-40 transition-colors"
               >
-                Add to Cart
+                {t.addToCart}
               </button>
               <button
                 type="button"
@@ -780,7 +831,7 @@ export default function App() {
                 onClick={() => addToCart(product, activeVar, 1, true)}
                 className="px-3 py-2.5 rounded-xl bg-orange-500 text-white text-xs font-bold hover:bg-orange-600 disabled:opacity-40 transition-colors"
               >
-                Buy Now
+                {t.buyNow}
               </button>
             </div>
           </div>
@@ -800,13 +851,13 @@ export default function App() {
           <div className="lg:col-span-6 space-y-5 z-10">
             <div className="inline-flex items-center gap-2 bg-orange-500/15 border border-orange-500/30 text-orange-400 text-xs font-semibold px-3 py-1.5 rounded-full">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Special Offer: Buy Any 2 Bags &amp; Get 10% Off!</span>
+              <span>{t.heroBadge}</span>
             </div>
             <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.1]">
-              Stylish Ladies’ Bags at <span className="text-orange-500">৳650 Only.</span>
+              {t.heroTitlePrefix} <span className="text-orange-500">{t.heroTitleHighlight}</span>
             </h1>
             <p className="text-zinc-300 text-sm sm:text-base max-w-lg leading-relaxed">
-              Imported trendy crossbody &amp; mini saddle bags with multiple colors in stock — Cash on Delivery across Bangladesh with zero advance payment.
+              {t.heroDesc}
             </p>
             <div className="flex flex-wrap gap-3 pt-1">
               <button
@@ -814,7 +865,7 @@ export default function App() {
                 onClick={() => navigate('shop')}
                 className="inline-flex items-center gap-2 bg-orange-500 hover:bg-orange-600 text-white font-bold px-6 py-3.5 rounded-xl text-sm transition-colors shadow-lg shadow-orange-500/20"
               >
-                Shop Collection
+                {t.shopCollection}
                 <ArrowRight className="w-4 h-4" />
               </button>
               <button
@@ -822,7 +873,7 @@ export default function App() {
                 onClick={() => navigate('tracking')}
                 className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/15 text-white font-semibold px-5 py-3.5 rounded-xl text-sm border border-white/15 transition-colors"
               >
-                Track Order
+                {t.trackOrder}
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-xs text-zinc-400">
@@ -894,15 +945,15 @@ export default function App() {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between mb-6">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-orange-600">Ladies’ Collection</span>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-zinc-950">Trending Bags — ৳650 Each</h2>
+            <span className="text-xs font-bold uppercase tracking-wider text-orange-600">{t.featuredEyebrow}</span>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-zinc-950">{t.featuredTitle}</h2>
           </div>
           <button
             type="button"
             onClick={() => navigate('shop')}
             className="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-950 text-xs font-bold transition-colors"
           >
-            View Shop
+            {t.viewShop}
           </button>
         </div>
 
@@ -918,11 +969,11 @@ export default function App() {
         <div className="bg-gradient-to-r from-zinc-950 via-zinc-900 to-orange-950 text-white rounded-3xl p-6 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 border border-zinc-800">
           <div className="space-y-2 max-w-xl">
             <span className="inline-block bg-orange-500 text-white text-[11px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider">
-              Combo Offer Active
+              {t.comboTag}
             </span>
-            <h2 className="text-2xl sm:text-3xl font-extrabold">Buy Any 2 Bags Together &amp; Save 10%</h2>
+            <h2 className="text-2xl sm:text-3xl font-extrabold">{t.comboTitle}</h2>
             <p className="text-sm text-zinc-300">
-              Mix any two colors or styles! Regular ৳1,300 → Combo Price ৳1,170 (+ delivery charge). Discount applies automatically in your cart.
+              {t.comboDesc}
             </p>
           </div>
           <button
@@ -930,7 +981,7 @@ export default function App() {
             onClick={() => navigate('shop')}
             className="shrink-0 bg-white text-zinc-950 hover:bg-orange-500 hover:text-white font-bold px-6 py-3.5 rounded-xl text-sm transition-colors"
           >
-            Pick Your 2 Colors
+            {t.pickTwo}
           </button>
         </div>
       </section>
@@ -1048,13 +1099,39 @@ export default function App() {
         </nav>
 
         <div className="grid lg:grid-cols-12 gap-8 items-start">
-          {/* Dynamic Variant Image */}
-          <div className="lg:col-span-6 bg-zinc-50 border border-zinc-200 rounded-3xl overflow-hidden">
-            <img
-              src={currentVariant.image || currentProduct.image}
-              alt={`${currentProduct.name} - ${currentVariant.label}`}
-              className="w-full h-auto object-cover"
-            />
+          {/* Dynamic Variant Image + Color Thumbnails */}
+          <div className="lg:col-span-6 space-y-3">
+            <div className="bg-zinc-50 border border-zinc-200 rounded-3xl overflow-hidden">
+              <img
+                src={currentVariant.image || currentProduct.image}
+                alt={`${currentProduct.name} - ${currentVariant.label}`}
+                className="w-full h-auto object-cover"
+              />
+            </div>
+            <div className="grid grid-cols-4 gap-2.5">
+              {currentProduct.variants.map((variant) => (
+                <button
+                  key={variant.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedVariantId(variant.id);
+                    setDetailQty(1);
+                  }}
+                  className={`rounded-xl overflow-hidden border-2 bg-zinc-50 aspect-square transition-all ${
+                    currentVariant.id === variant.id
+                      ? 'border-orange-500 ring-2 ring-orange-500/20'
+                      : 'border-zinc-200 opacity-80 hover:opacity-100'
+                  }`}
+                  title={variant.label}
+                >
+                  <img
+                    src={variant.image || currentProduct.image}
+                    alt={variant.label}
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Product Info */}
@@ -1095,7 +1172,7 @@ export default function App() {
             {/* Variant Selector */}
             <div className="space-y-2.5 pt-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-zinc-900 uppercase tracking-wider">Select Color</span>
+                <span className="font-bold text-zinc-900 uppercase tracking-wider">{t.selectColor}</span>
                 <span className={`font-semibold ${currentVariant.stock > 0 ? 'text-emerald-600' : 'text-red-600'}`}>
                   {currentVariant.stock > 0 ? `${currentVariant.stock} pcs available` : 'Out of Stock'}
                 </span>
@@ -1155,7 +1232,7 @@ export default function App() {
                 onClick={() => addToCart(currentProduct, currentVariant, detailQty, false)}
                 className="flex-1 py-3.5 px-5 rounded-xl border-2 border-zinc-950 text-zinc-950 font-bold text-sm hover:bg-zinc-100 disabled:opacity-40 transition-colors"
               >
-                Add to Cart
+                {t.addToCart}
               </button>
               <button
                 type="button"
@@ -1163,13 +1240,13 @@ export default function App() {
                 onClick={() => addToCart(currentProduct, currentVariant, detailQty, true)}
                 className="flex-1 py-3.5 px-5 rounded-xl bg-orange-500 text-white font-bold text-sm hover:bg-orange-600 disabled:opacity-40 transition-colors shadow-lg shadow-orange-500/20"
               >
-                Buy Now (COD)
+                {t.buyNowCod}
               </button>
             </div>
 
             {/* Highlights & BD Delivery */}
             <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-4 space-y-3">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-900">Product Details</h2>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-900">{t.productDetails}</h2>
               <ul className="space-y-1.5">
                 {currentProduct.highlights.map((h) => (
                   <li key={h} className="text-xs sm:text-sm text-zinc-700 flex items-center gap-2">
@@ -1211,13 +1288,13 @@ export default function App() {
   const renderCart = () => (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div className="flex items-center justify-between border-b border-zinc-200 pb-4">
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950">Shopping Cart ({cartCount})</h1>
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950">{t.shoppingCart} ({cartCount})</h1>
         <button
           type="button"
           onClick={() => navigate('shop')}
           className="text-xs sm:text-sm font-bold text-orange-600 hover:underline"
         >
-          Continue Shopping
+          {t.continueShopping}
         </button>
       </div>
 
@@ -1310,7 +1387,7 @@ export default function App() {
           </div>
 
           <div className="lg:col-span-4 bg-zinc-50 border border-zinc-200 rounded-2xl p-5 space-y-4">
-            <h2 className="font-extrabold text-base text-zinc-950">Order Summary</h2>
+            <h2 className="font-extrabold text-base text-zinc-950">{t.orderSummary}</h2>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between text-zinc-600">
                 <span>Subtotal ({cartCount} items)</span>
@@ -1339,7 +1416,7 @@ export default function App() {
               }}
               className="w-full py-3.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm transition-colors shadow-lg shadow-orange-500/20"
             >
-              Proceed to Fast Checkout
+              {t.proceedCheckout}
             </button>
           </div>
         </div>
@@ -1351,7 +1428,7 @@ export default function App() {
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div>
         <span className="text-xs font-bold uppercase tracking-wider text-orange-600">One-Page Express</span>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950">Fast Checkout</h1>
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950">{t.fastCheckout}</h1>
       </div>
 
       {cart.length === 0 ? (
@@ -1368,7 +1445,7 @@ export default function App() {
       ) : (
         <form onSubmit={handleCheckoutSubmit} className="grid lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-7 bg-white border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-5">
-            <h2 className="font-extrabold text-lg text-zinc-950">1. Bangladesh Delivery Details</h2>
+            <h2 className="font-extrabold text-lg text-zinc-950">{t.deliveryDetails}</h2>
 
             {checkoutError && (
               <div className="bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm rounded-xl p-3 flex items-center gap-2">
@@ -1467,13 +1544,13 @@ export default function App() {
             </div>
 
             <div className="pt-2 border-t border-zinc-200 space-y-3">
-              <h2 className="font-extrabold text-lg text-zinc-950">2. Payment Method</h2>
+              <h2 className="font-extrabold text-lg text-zinc-950">{t.paymentMethod}</h2>
               <div className="p-3.5 rounded-xl border-2 border-orange-500 bg-orange-50/60 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <Truck className="w-5 h-5 text-orange-600" />
                   <div>
-                    <p className="text-sm font-bold text-zinc-950">Cash on Delivery (COD)</p>
-                    <p className="text-xs text-zinc-600">Pay in cash when our courier delivers to your door</p>
+                    <p className="text-sm font-bold text-zinc-950">{t.codTitle}</p>
+                    <p className="text-xs text-zinc-600">{t.codDesc}</p>
                   </div>
                 </div>
                 <span className="text-xs font-bold text-orange-600 bg-white px-2.5 py-1 rounded-full border border-orange-200">
@@ -1633,9 +1710,9 @@ export default function App() {
     return (
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950">Track Your Order</h1>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950">{t.trackTitle}</h1>
           <p className="text-sm text-zinc-500 mt-1">
-            Enter your Order ID and Bangladesh mobile number to check live status.
+            {t.trackSubtitle}
           </p>
         </div>
 
@@ -2116,56 +2193,202 @@ export default function App() {
           </button>
         </form>
       ) : (
-        <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4">
-          <h2 className="font-bold text-base text-zinc-950">Customer Orders ({liveAdminOrders.length})</h2>
-          {adminAuthError && (
-            <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">
-              {adminAuthError} — Make sure your user UUID is added to public.admin_users in Supabase.
-            </p>
-          )}
-          {liveAdminOrders.length === 0 ? (
-            <p className="text-sm text-zinc-500">No orders found yet.</p>
-          ) : (
-            <div className="space-y-3">
-              {liveAdminOrders.map((o) => (
-                <div key={o.id} className="border border-zinc-200 rounded-xl p-4 space-y-2 text-xs sm:text-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <span className="font-mono font-bold text-zinc-950">{o.order_number}</span>
-                      <span className="ml-2 text-zinc-500">• {o.customer_name} ({o.phone})</span>
-                    </div>
-                    <select
-                      value={o.order_status}
-                      onChange={(e) => handleAdminStatusChange(o.id, e.target.value)}
-                      className="px-2.5 py-1 rounded-lg border border-zinc-300 text-xs font-bold bg-zinc-50"
-                    >
-                      <option value="pending_confirmation">Pending Confirmation</option>
-                      <option value="confirmed">Confirmed</option>
-                      <option value="packed">Packed</option>
-                      <option value="in_transit">In Transit</option>
-                      <option value="delivered">Delivered</option>
-                      <option value="cancelled">Cancelled</option>
-                    </select>
-                  </div>
-                  <p className="text-xs text-zinc-600">
-                    {o.street_address}, {o.district} ({o.shipping_zone_id})
-                  </p>
-                  {Array.isArray(o.order_items) && o.order_items.length > 0 && (
-                    <div className="text-xs text-zinc-700 bg-zinc-50 rounded-lg p-2 space-y-1">
-                      {o.order_items.map((it: any) => (
-                        <div key={it.id} className="flex justify-between">
-                          <span>{it.product_name} ({it.variant_label}) × {it.quantity}</span>
-                          <span className="font-semibold">৳{it.unit_price_bdt * it.quantity}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <div className="flex justify-between font-bold text-zinc-950 pt-1">
-                    <span>Discount: -৳{o.discount_bdt || 0} • Shipping: ৳{o.shipping_bdt}</span>
-                    <span className="text-orange-600">Total COD: ৳{o.total_bdt}</span>
-                  </div>
+        <div className="space-y-4">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setAdminTab('orders')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold ${
+                adminTab === 'orders' ? 'bg-zinc-950 text-white' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
+              }`}
+            >
+              Live Orders ({liveAdminOrders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminTab('inventory')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold ${
+                adminTab === 'inventory' ? 'bg-zinc-950 text-white' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
+              }`}
+            >
+              Inventory &amp; Stock
+            </button>
+          </div>
+
+          {adminTab === 'orders' ? (
+            <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h2 className="font-bold text-base text-zinc-950">Customer Orders ({liveAdminOrders.length})</h2>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={adminOrderSearch}
+                    onChange={(e) => setAdminOrderSearch(e.target.value)}
+                    placeholder="Search Order ID, phone, name..."
+                    className="px-3 py-1.5 text-xs border border-zinc-300 rounded-xl"
+                  />
+                  <select
+                    value={adminStatusFilter}
+                    onChange={(e) => setAdminStatusFilter(e.target.value)}
+                    className="px-3 py-1.5 text-xs border border-zinc-300 rounded-xl bg-white font-semibold"
+                  >
+                    <option value="all">All Statuses</option>
+                    <option value="pending_confirmation">Pending Confirmation</option>
+                    <option value="confirmed">Confirmed</option>
+                    <option value="packed">Packed</option>
+                    <option value="in_transit">In Transit</option>
+                    <option value="delivered">Delivered</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
                 </div>
-              ))}
+              </div>
+
+              {adminAuthError && (
+                <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">
+                  {adminAuthError} — Make sure your user UUID is added to public.admin_users in Supabase.
+                </p>
+              )}
+
+              {(() => {
+                const q = adminOrderSearch.trim().toLowerCase();
+                const visibleOrders = liveAdminOrders.filter((o) => {
+                  const matchesStatus = adminStatusFilter === 'all' || o.order_status === adminStatusFilter;
+                  const matchesQuery =
+                    !q ||
+                    String(o.order_number || '').toLowerCase().includes(q) ||
+                    String(o.customer_name || '').toLowerCase().includes(q) ||
+                    String(o.phone || '').toLowerCase().includes(q);
+                  return matchesStatus && matchesQuery;
+                });
+
+                if (visibleOrders.length === 0) {
+                  return <p className="text-sm text-zinc-500">No matching orders found.</p>;
+                }
+
+                return (
+                  <div className="space-y-3">
+                    {visibleOrders.map((o) => {
+                      const waPhone = String(o.phone || '').replace(/\D/g, '').replace(/^0/, '880');
+                      return (
+                        <div key={o.id} className="border border-zinc-200 rounded-xl p-4 space-y-2 text-xs sm:text-sm">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-bold text-zinc-950">{o.order_number}</span>
+                              <span className="text-zinc-500">• {o.customer_name} ({o.phone})</span>
+                              {waPhone && (
+                                <a
+                                  href={`https://wa.me/${waPhone}?text=${encodeURIComponent(
+                                    `Hello ${o.customer_name}, your TREND BOX order ${o.order_number} (৳${o.total_bdt} COD) is being processed!`
+                                  )}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold hover:bg-emerald-100"
+                                >
+                                  <WhatsAppIcon className="w-3 h-3" />
+                                  WhatsApp
+                                </a>
+                              )}
+                            </div>
+                            <select
+                              value={o.order_status}
+                              onChange={(e) => handleAdminStatusChange(o.id, e.target.value)}
+                              className="px-2.5 py-1 rounded-lg border border-zinc-300 text-xs font-bold bg-zinc-50"
+                            >
+                              <option value="pending_confirmation">Pending Confirmation</option>
+                              <option value="confirmed">Confirmed</option>
+                              <option value="packed">Packed</option>
+                              <option value="in_transit">In Transit</option>
+                              <option value="delivered">Delivered</option>
+                              <option value="cancelled">Cancelled</option>
+                            </select>
+                          </div>
+                          <p className="text-xs text-zinc-600">
+                            {o.street_address}, {o.district} ({o.shipping_zone_id})
+                          </p>
+                          {Array.isArray(o.order_items) && o.order_items.length > 0 && (
+                            <div className="text-xs text-zinc-700 bg-zinc-50 rounded-lg p-2 space-y-1">
+                              {o.order_items.map((it: any) => (
+                                <div key={it.id} className="flex justify-between">
+                                  <span>{it.product_name} ({it.variant_label}) × {it.quantity}</span>
+                                  <span className="font-semibold">৳{it.unit_price_bdt * it.quantity}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <div className="flex justify-between font-bold text-zinc-950 pt-1">
+                            <span>Discount: -৳{o.discount_bdt || 0} • Shipping: ৳{o.shipping_bdt}</span>
+                            <span className="text-orange-600">Total COD: ৳{o.total_bdt}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+          ) : (
+            <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4">
+              <h2 className="font-bold text-base text-zinc-950">Manage Bag Stock &amp; Pricing</h2>
+              <div className="space-y-3">
+                {products.map((p) => (
+                  <div key={p.id} className="border border-zinc-200 rounded-xl p-4 space-y-3">
+                    <h3 className="font-bold text-sm text-zinc-950">{p.name}</h3>
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      {p.variants.map((v) => {
+                        const editVal = inventoryEdits[v.id] || { stock: v.stock, priceBdt: v.priceBdt };
+                        return (
+                          <div key={v.id} className="bg-zinc-50 border border-zinc-200 rounded-xl p-3 flex flex-col gap-2 text-xs">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-zinc-900">{v.label}</span>
+                              <span className="font-mono text-zinc-500">{v.sku}</span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2 items-end">
+                              <div>
+                                <label className="block text-[10px] text-zinc-500 mb-1">Price (৳)</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={editVal.priceBdt}
+                                  onChange={(e) =>
+                                    setInventoryEdits((prev) => ({
+                                      ...prev,
+                                      [v.id]: { ...editVal, priceBdt: Number(e.target.value) },
+                                    }))
+                                  }
+                                  className="w-full px-2 py-1.5 border border-zinc-300 rounded-lg bg-white font-bold"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] text-zinc-500 mb-1">Stock (pcs)</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={editVal.stock}
+                                  onChange={(e) =>
+                                    setInventoryEdits((prev) => ({
+                                      ...prev,
+                                      [v.id]: { ...editVal, stock: Number(e.target.value) },
+                                    }))
+                                  }
+                                  className="w-full px-2 py-1.5 border border-zinc-300 rounded-lg bg-white font-bold"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                disabled={savingVariantId === v.id}
+                                onClick={() => handleAdminVariantSave(p.id, v)}
+                                className="py-1.5 px-3 rounded-lg bg-zinc-950 hover:bg-orange-500 text-white font-bold disabled:opacity-50"
+                              >
+                                {savingVariantId === v.id ? 'Saving...' : 'Save'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -2181,12 +2404,16 @@ export default function App() {
       {/* Announcement Bar */}
       <div className="bg-zinc-950 text-white text-[11px] sm:text-xs py-2 px-4 border-b border-zinc-800">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-          <p className="truncate">
-            <span className="text-orange-400 font-bold">COMBO OFFER:</span> Buy Any 2+ Bags &amp; Get 10% Off • COD All Over BD
-          </p>
-          <span className="shrink-0 inline-flex items-center gap-1 text-zinc-300 font-medium">
-            <Globe className="w-3.5 h-3.5 text-orange-400" /> Bangladesh (BDT ৳)
-          </span>
+          <p className="truncate">{t.announcement}</p>
+          <button
+            type="button"
+            onClick={() => setLang((prev) => (prev === 'en' ? 'bn' : 'en'))}
+            className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-800 hover:bg-orange-500 text-zinc-100 font-semibold transition-colors"
+            title="Switch Language"
+          >
+            <Globe className="w-3.5 h-3.5 text-orange-400" />
+            <span>{lang === 'en' ? 'EN | বাংলা' : 'বাংলা | EN'}</span>
+          </button>
         </div>
       </div>
 
@@ -2219,12 +2446,12 @@ export default function App() {
 
           <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold text-zinc-700">
             {[
-              { id: 'home', label: 'Home' },
-              { id: 'shop', label: 'Shop' },
-              { id: 'tracking', label: 'Track Order' },
-              { id: 'faq', label: 'FAQ' },
-              { id: 'contact', label: 'Contact' },
-              { id: 'admin', label: 'Admin' },
+              { id: 'home', label: t.navHome },
+              { id: 'shop', label: t.navShop },
+              { id: 'tracking', label: t.navTrack },
+              { id: 'faq', label: t.navFaq },
+              { id: 'contact', label: t.navContact },
+              { id: 'admin', label: t.navAdmin },
             ].map((item) => (
               <button
                 key={item.id}
@@ -2254,7 +2481,7 @@ export default function App() {
               className="relative inline-flex items-center gap-2 bg-zinc-950 hover:bg-orange-500 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition-colors"
             >
               <ShoppingBag className="w-4 h-4" />
-              <span className="hidden sm:inline">Cart</span>
+              <span className="hidden sm:inline">{t.cartBtn}</span>
               <span className="bg-orange-500 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full">
                 {cartCount}
               </span>
