@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ShoppingBag,
   Search,
@@ -16,7 +16,6 @@ import {
   Plus,
   Minus,
   ChevronRight,
-  Star,
   AlertCircle,
   Lock,
   Sparkles,
@@ -24,16 +23,33 @@ import {
   Globe,
   Filter,
   Tag,
+  HelpCircle,
 } from 'lucide-react';
-import { createClient } from '@supabase/supabase-js';
-import { supabase as libSupabase } from './lib/supabase';
-
-const supabase =
-  libSupabase ||
-  createClient(
-    'https://iepfyaqebowpzgxnfxow.supabase.co',
-    'sb_publishable_M3L08vSDdZUSEns_eGjrLA_CR6rKWIj'
-  );
+import { supabase } from './lib/supabase';
+import {
+  DELIVERY_ZONES,
+  type DeliveryZoneId,
+  formatBDT,
+  validateBdPhone,
+  normalizeBdPhone,
+  calculateOrderPricing,
+  mapDbStatusToLabel,
+  generateIdempotencyKey,
+} from './lib/commerce';
+import {
+  type Category,
+  type Product,
+  type ProductVariant,
+  type CartItem,
+  type OrderRecord,
+  HERO_IMAGE,
+  SKU_IMAGE_MAP,
+  BD_DISTRICTS,
+  CATEGORIES,
+  REAL_PRODUCTS,
+  FAQ_ITEMS,
+} from './data/catalog';
+import { trackEvent } from './lib/analytics';
 
 const WhatsAppIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
@@ -47,9 +63,6 @@ const FacebookIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
   </svg>
 );
 
-// ============================================================================
-// TYPES & INTERFACES (Matches Supabase PostgreSQL Schema)
-// ============================================================================
 type PageRoute =
   | 'home'
   | 'shop'
@@ -59,254 +72,14 @@ type PageRoute =
   | 'confirmation'
   | 'tracking'
   | 'account'
+  | 'about'
+  | 'faq'
+  | 'returns'
   | 'contact'
   | 'privacy'
   | 'terms'
   | 'admin';
 
-type Category = 'All' | 'Crossbody & Top-Handle' | 'Mini Saddle Bags';
-
-type DeliveryZoneId = 'inside_dhaka' | 'dhaka_sub' | 'outside_dhaka';
-
-interface ProductVariant {
-  id: string;
-  label: string;
-  colorHex?: string;
-  image?: string;
-  priceBdt: number;
-  stock: number;
-  sku: string;
-}
-
-interface Product {
-  id: string;
-  slug: string;
-  name: string;
-  shortTagline: string;
-  category: Exclude<Category, 'All'>;
-  description: string;
-  highlights: string[];
-  image: string;
-  basePriceBdt: number;
-  compareAtBdt?: number;
-  rating: number;
-  reviewCount: number;
-  featured: boolean;
-  badge?: string;
-  variants: ProductVariant[];
-}
-
-interface CartItem {
-  productId: string;
-  variantId: string;
-  name: string;
-  variantLabel: string;
-  sku: string;
-  priceBdt: number;
-  image: string;
-  quantity: number;
-  maxStock: number;
-}
-
-interface OrderRecord {
-  orderNumber: string;
-  createdAt: string;
-  customerName: string;
-  phone: string;
-  zoneId: DeliveryZoneId;
-  zoneLabel: string;
-  district: string;
-  address: string;
-  note?: string;
-  paymentMethod: 'cod';
-  paymentStatus: 'cod_pending';
-  orderStatus: 'Pending Confirmation' | 'Confirmed' | 'Packed' | 'In Transit' | 'Delivered';
-  courierPartner: 'Steadfast' | 'Pathao Courier' | 'REDX' | 'Pending Assignment';
-  items: CartItem[];
-  subtotalBdt: number;
-  discountBdt: number;
-  shippingBdt: number;
-  totalBdt: number;
-}
-
-// ============================================================================
-// REAL TREND BOX INVENTORY (Synced with Supabase `products` & `product_variants`)
-// ============================================================================
-const HERO_IMAGE = '/images/bag_pw_brown.jpg';
-
-const DELIVERY_ZONES: Record<
-  DeliveryZoneId,
-  { label: string; eta: string; feeBdt: number }
-> = {
-  inside_dhaka: {
-    label: 'Inside Dhaka City',
-    eta: '24–48 Hours',
-    feeBdt: 70,
-  },
-  dhaka_sub: {
-    label: 'Dhaka Sub-Area',
-    eta: '24–72 Hours',
-    feeBdt: 100,
-  },
-  outside_dhaka: {
-    label: 'Outside Dhaka (All 64 Districts)',
-    eta: '48–72 Hours',
-    feeBdt: 130,
-  },
-};
-
-const BD_DISTRICTS = [
-  'Dhaka',
-  'Gazipur',
-  'Narayanganj',
-  'Chattogram',
-  'Sylhet',
-  'Cumilla',
-  'Rajshahi',
-  'Khulna',
-  'Bogura',
-  'Mymensingh',
-  'Barishal',
-  'Rangpur',
-  'Cox’s Bazar',
-  'Jashore',
-];
-
-const REAL_PRODUCTS: Product[] = [
-  {
-    id: 'prod-patchwork-bag',
-    slug: 'two-tone-patchwork-crossbody-bag',
-    name: 'Two-Tone Patchwork Crossbody & Top-Handle Bag',
-    shortTagline: '4 Colors • Detachable Strap • 10% Off on Any 2+ Bags',
-    category: 'Crossbody & Top-Handle',
-    description:
-      'Stylish Korean-inspired two-tone patchwork ladies’ bag crafted with textured suede-finish panels and smooth PU leather. Carry it by the top handle or wear it as an adjustable crossbody for university, office, or casual outings.',
-    highlights: [
-      'Premium two-tone PU leather & textured panel finish',
-      'Top handle + adjustable long crossbody strap included',
-      'Buy any 2+ bags together and get 10% instant combo discount',
-      'Cash on Delivery available all over Bangladesh',
-    ],
-    image: '/images/bag_pw_brown.jpg',
-    basePriceBdt: 650,
-    compareAtBdt: 890,
-    rating: 4.9,
-    reviewCount: 48,
-    featured: true,
-    badge: 'Buy 2 Get 10% Off',
-    variants: [
-      {
-        id: 'var-pw-brown',
-        label: 'Coffee Brown',
-        colorHex: '#6b3e26',
-        image: '/images/bag_pw_brown.jpg',
-        priceBdt: 650,
-        stock: 20,
-        sku: 'TB-BAG-PW-BRN',
-      },
-      {
-        id: 'var-pw-black',
-        label: 'Classic Black',
-        colorHex: '#18181b',
-        image: '/images/bag_pw_black.jpg',
-        priceBdt: 650,
-        stock: 20,
-        sku: 'TB-BAG-PW-BLK',
-      },
-      {
-        id: 'var-pw-white',
-        label: 'Cream White',
-        colorHex: '#f5f2eb',
-        image: '/images/bag_pw_white.jpg',
-        priceBdt: 650,
-        stock: 20,
-        sku: 'TB-BAG-PW-WHT',
-      },
-      {
-        id: 'var-pw-blue',
-        label: 'Dusty Sky Blue',
-        colorHex: '#6c8ea4',
-        image: '/images/bag_pw_blue.jpg',
-        priceBdt: 650,
-        stock: 20,
-        sku: 'TB-BAG-PW-BLU',
-      },
-    ],
-  },
-  {
-    id: 'prod-furball-bag',
-    slug: 'mini-saddle-bag-fur-ball-charm',
-    name: 'Mini Saddle Crossbody Bag (with Fur Ball Charm)',
-    shortTagline: '4 Colors • Free Fur Keychain • 10% Off on Any 2+ Bags',
-    category: 'Mini Saddle Bags',
-    description:
-      'Chic rounded mini saddle bag with contrast piping, magnetic button flap, and an adorable detachable fluffy fur-ball charm. Compact yet roomy enough for your smartphone, wallet, keys, and lip gloss.',
-    highlights: [
-      'Includes detachable fluffy fur-ball keychain charm',
-      'Smooth structured PU leather with contrast piping',
-      'Buy any 2+ bags together and get 10% instant combo discount',
-      '7-day easy replacement for manufacturing defects',
-    ],
-    image: '/images/bag_fb_khaki.jpg',
-    basePriceBdt: 650,
-    compareAtBdt: 850,
-    rating: 4.8,
-    reviewCount: 36,
-    featured: true,
-    badge: 'Combo Offer',
-    variants: [
-      {
-        id: 'var-fb-khaki',
-        label: 'Khaki (with Fur Ball)',
-        colorHex: '#c8b698',
-        image: '/images/bag_fb_khaki.jpg',
-        priceBdt: 650,
-        stock: 20,
-        sku: 'TB-BAG-FB-KHK',
-      },
-      {
-        id: 'var-fb-brown',
-        label: 'Brown (with Fur Ball)',
-        colorHex: '#5c3a21',
-        image: '/images/bag_fb_khaki_alt.jpg',
-        priceBdt: 650,
-        stock: 20,
-        sku: 'TB-BAG-FB-BRN',
-      },
-      {
-        id: 'var-fb-black',
-        label: 'Black (with Fur Ball)',
-        colorHex: '#18181b',
-        image: '/images/bag_fb_khaki_alt.jpg',
-        priceBdt: 650,
-        stock: 20,
-        sku: 'TB-BAG-FB-BLK',
-      },
-      {
-        id: 'var-fb-white',
-        label: 'White (with Fur Ball)',
-        colorHex: '#f5f5f4',
-        image: '/images/bag_fb_khaki.jpg',
-        priceBdt: 650,
-        stock: 20,
-        sku: 'TB-BAG-FB-WHT',
-      },
-    ],
-  },
-];
-
-const CATEGORIES: Category[] = ['All', 'Crossbody & Top-Handle', 'Mini Saddle Bags'];
-
-const formatBDT = (amount: number): string => `৳${Math.round(amount).toLocaleString('en-US')}`;
-
-const validateBdPhone = (phone: string): boolean => {
-  const cleaned = phone.replace(/[\s-]/g, '');
-  return /^(\+88)?01[3-9]\d{8}$/.test(cleaned);
-};
-
-// ============================================================================
-// MAIN APPLICATION
-// ============================================================================
 export default function App() {
   const [products, setProducts] = useState<Product[]>(REAL_PRODUCTS);
   const [page, setPage] = useState<PageRoute>('home');
@@ -318,7 +91,7 @@ export default function App() {
   // Catalog & Search state
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeCategory, setActiveCategory] = useState<Category>('All');
-  const [sortBy, setSortBy] = useState<'featured' | 'price_asc' | 'price_desc' | 'rating'>('featured');
+  const [sortBy, setSortBy] = useState<'featured' | 'price_asc' | 'price_desc'>('featured');
   const [inStockOnly, setInStockOnly] = useState<boolean>(false);
 
   // Cart & Orders state
@@ -326,6 +99,7 @@ export default function App() {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [latestOrder, setLatestOrder] = useState<OrderRecord | null>(null);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState<boolean>(false);
+  const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
 
   // Checkout state
   const [checkoutName, setCheckoutName] = useState<string>('');
@@ -341,13 +115,18 @@ export default function App() {
   const [trackPhoneInput, setTrackPhoneInput] = useState<string>('');
   const [trackedOrder, setTrackedOrder] = useState<OrderRecord | null>(null);
   const [trackError, setTrackError] = useState<string>('');
+  const [isTrackingLoading, setIsTrackingLoading] = useState<boolean>(false);
 
   // UI & Navigation state
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [contactSubmitted, setContactSubmitted] = useState<boolean>(false);
+  const [contactSubmitting, setContactSubmitting] = useState<boolean>(false);
+  const [contactError, setContactError] = useState<string>('');
   const [contactForm, setContactForm] = useState({ name: '', phone: '', topic: 'Order Support', message: '' });
   const [accountTab, setAccountTab] = useState<'orders' | 'profile' | 'addresses'>('orders');
+
+  // Admin state
   const [adminUserEmail, setAdminUserEmail] = useState<string | null>(null);
   const [adminEmailInput, setAdminEmailInput] = useState<string>('shoptrendbox.bd@gmail.com');
   const [adminPasswordInput, setAdminPasswordInput] = useState<string>('');
@@ -355,7 +134,7 @@ export default function App() {
   const [adminLoading, setAdminLoading] = useState<boolean>(false);
   const [liveAdminOrders, setLiveAdminOrders] = useState<any[]>([]);
 
-  // Optional live Supabase product sync (uses REAL_PRODUCTS as instant initial state)
+  // Live Supabase product sync (preserving color-specific variant images & highlights)
   useEffect(() => {
     let active = true;
     async function loadFromSupabase() {
@@ -366,37 +145,43 @@ export default function App() {
           .select('*, product_variants(*)')
           .eq('is_active', true);
         if (!error && data && data.length > 0 && active) {
-          const mapped: Product[] = data.map((p: any) => ({
-            id: p.id,
-            slug: p.slug,
-            name: p.name,
-            shortTagline: p.short_tagline,
-            category: p.category as Exclude<Category, 'All'>,
-            description: p.description,
-            highlights: REAL_PRODUCTS[0].highlights,
-            image: p.image_url,
-            basePriceBdt: p.base_price_bdt,
-            compareAtBdt: p.compare_at_bdt ?? undefined,
-            rating: 4.9,
-            reviewCount: 42,
-            featured: p.is_featured,
-            badge: 'Buy 2 Get 10% Off',
-            variants: (p.product_variants || []).map((v: any) => ({
-              id: v.id,
-              label: v.label,
-              colorHex: v.color_hex ?? undefined,
+          const mapped: Product[] = data.map((p: any) => {
+            const fallbackProduct = REAL_PRODUCTS.find((rp) => rp.slug === p.slug) || REAL_PRODUCTS[0];
+            return {
+              id: p.id,
+              slug: p.slug,
+              name: p.name,
+              shortTagline: p.short_tagline,
+              category: p.category as Exclude<Category, 'All'>,
+              description: p.description,
+              highlights: fallbackProduct.highlights,
               image: p.image_url,
-              priceBdt: v.price_bdt,
-              stock: v.stock,
-              sku: v.sku,
-            })),
-          }));
+              basePriceBdt: p.base_price_bdt,
+              compareAtBdt: p.compare_at_bdt ?? undefined,
+              featured: p.is_featured,
+              badge: fallbackProduct.badge || 'Buy 2 Get 10% Off',
+              variants: (p.product_variants || [])
+                .filter((v: any) => v.is_active !== false)
+                .map((v: any) => {
+                  const fallbackVar = fallbackProduct.variants.find((fv) => fv.sku === v.sku);
+                  return {
+                    id: v.id,
+                    label: v.label,
+                    colorHex: v.color_hex ?? fallbackVar?.colorHex ?? undefined,
+                    image: v.image_url || SKU_IMAGE_MAP[v.sku] || fallbackVar?.image || p.image_url,
+                    priceBdt: v.price_bdt,
+                    stock: v.stock,
+                    sku: v.sku,
+                  };
+                }),
+            };
+          });
           if (mapped.length > 0 && mapped.every((m) => m.variants.length > 0)) {
             setProducts(mapped);
           }
         }
       } catch {
-        // Silently keep REAL_PRODUCTS if Supabase tables aren't seeded yet
+        // Keep REAL_PRODUCTS if Supabase tables aren't reachable
       }
     }
     loadFromSupabase();
@@ -510,6 +295,7 @@ export default function App() {
       product.variants[0];
     setSelectedVariantId(chosen.id);
     setDetailQty(1);
+    trackEvent('view_item', { item_id: chosen.sku, item_name: product.name, price: chosen.priceBdt });
     navigate('product');
   };
 
@@ -518,6 +304,7 @@ export default function App() {
       showToast('This color is currently out of stock.');
       return;
     }
+    idempotencyKeyRef.current = generateIdempotencyKey();
     setCart((prev) => {
       const existing = prev.find((i) => i.productId === product.id && i.variantId === variant.id);
       if (existing) {
@@ -541,6 +328,13 @@ export default function App() {
         },
       ];
     });
+    trackEvent('add_to_cart', {
+      item_id: variant.sku,
+      item_name: product.name,
+      variant: variant.label,
+      quantity: qty,
+      price: variant.priceBdt,
+    });
     if (goToCheckout) {
       navigate('checkout');
     } else {
@@ -549,6 +343,7 @@ export default function App() {
   };
 
   const updateCartQty = (productId: string, variantId: string, delta: number) => {
+    idempotencyKeyRef.current = generateIdempotencyKey();
     setCart((prev) =>
       prev
         .map((item) => {
@@ -564,20 +359,17 @@ export default function App() {
   };
 
   const removeFromCart = (productId: string, variantId: string) => {
+    idempotencyKeyRef.current = generateIdempotencyKey();
     setCart((prev) => prev.filter((i) => !(i.productId === productId && i.variantId === variantId)));
     showToast('Removed item from cart');
   };
 
-  // Cart totals with automatic 10% Combo Discount when buying 2+ bags
-  const cartCount = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
-  const cartSubtotal = useMemo(() => cart.reduce((sum, item) => sum + item.priceBdt * item.quantity, 0), [cart]);
-  const hasComboDiscount = cartCount >= 2;
-  const comboDiscountBdt = useMemo(
-    () => (hasComboDiscount ? Math.round(cartSubtotal * 0.1) : 0),
-    [hasComboDiscount, cartSubtotal]
+  // Authoritative integer BDT pricing preview (server recalculates via RPC)
+  const pricing = useMemo(
+    () => calculateOrderPricing(cart, checkoutZone),
+    [cart, checkoutZone]
   );
-  const shippingFee = cart.length > 0 ? DELIVERY_ZONES[checkoutZone].feeBdt : 0;
-  const orderTotal = Math.max(0, cartSubtotal - comboDiscountBdt) + shippingFee;
+  const { itemCount: cartCount, subtotalBdt: cartSubtotal, hasComboDiscount, discountBdt: comboDiscountBdt, shippingBdt: shippingFee, totalBdt: orderTotal } = pricing;
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -596,7 +388,6 @@ export default function App() {
 
     if (sortBy === 'price_asc') list = [...list].sort((a, b) => a.basePriceBdt - b.basePriceBdt);
     else if (sortBy === 'price_desc') list = [...list].sort((a, b) => b.basePriceBdt - a.basePriceBdt);
-    else if (sortBy === 'rating') list = [...list].sort((a, b) => b.rating - a.rating);
     else list = [...list].sort((a, b) => Number(b.featured) - Number(a.featured));
 
     return list;
@@ -614,6 +405,7 @@ export default function App() {
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingOrder) return;
     setCheckoutError('');
 
     if (cart.length === 0) {
@@ -634,15 +426,19 @@ export default function App() {
     }
 
     setIsSubmittingOrder(true);
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    let generatedOrderNumber = `TB-202612-${randomSuffix}`;
+    const normalizedPhone = normalizeBdPhone(checkoutPhone);
 
-    // Try saving directly to Supabase via RPC if configured
+    if (!supabase) {
+      setIsSubmittingOrder(false);
+      setCheckoutError('Order service is temporarily unavailable. Please message us on WhatsApp (+880 1616-396889).');
+      return;
+    }
+
+    let rpcResult: any = null;
     try {
-      if (supabase) {
-      const { data, error } = await supabase.rpc('create_cod_order', {
+      const payloadWithIdempotency = {
         p_customer_name: checkoutName.trim(),
-        p_phone: checkoutPhone.trim(),
+        p_phone: normalizedPhone,
         p_zone_id: checkoutZone,
         p_district: checkoutDistrict,
         p_street_address: checkoutAddress.trim(),
@@ -651,20 +447,39 @@ export default function App() {
           sku: c.sku,
           quantity: c.quantity,
         })),
-      });
-      if (!error && data?.order_number) {
-        generatedOrderNumber = data.order_number;
+        p_idempotency_key: idempotencyKeyRef.current,
+      };
+
+      let { data, error } = await supabase.rpc('create_cod_order', payloadWithIdempotency);
+
+      // Backward compatibility if DB has 7-param signature prior to migration 002
+      if (error && /function .*create_cod_order.* does not exist/i.test(error.message || '')) {
+        const { p_idempotency_key: _ignored, ...legacyPayload } = payloadWithIdempotency;
+        const retry = await supabase.rpc('create_cod_order', legacyPayload);
+        data = retry.data;
+        error = retry.error;
       }
+
+      if (error || !data?.order_number) {
+        setIsSubmittingOrder(false);
+        setCheckoutError(
+          error?.message || 'Could not confirm your order on the server. Please check stock and try again.'
+        );
+        return;
       }
-    } catch {
-      // Fallback to local session order if RPC not installed yet
+
+      rpcResult = data;
+    } catch (err: any) {
+      setIsSubmittingOrder(false);
+      setCheckoutError(err?.message || 'Network error while placing your order. Please try again.');
+      return;
     }
 
     const newOrder: OrderRecord = {
-      orderNumber: generatedOrderNumber,
+      orderNumber: rpcResult.order_number,
       createdAt: new Date().toLocaleString('en-BD', { dateStyle: 'medium', timeStyle: 'short' }),
       customerName: checkoutName.trim(),
-      phone: checkoutPhone.trim(),
+      phone: normalizedPhone,
       zoneId: checkoutZone,
       zoneLabel: DELIVERY_ZONES[checkoutZone].label,
       district: checkoutDistrict,
@@ -675,13 +490,22 @@ export default function App() {
       orderStatus: 'Pending Confirmation',
       courierPartner: 'Pending Assignment',
       items: [...cart],
-      subtotalBdt: cartSubtotal,
-      discountBdt: comboDiscountBdt,
-      shippingBdt: shippingFee,
-      totalBdt: orderTotal,
+      subtotalBdt: Number(rpcResult.subtotal_bdt ?? cartSubtotal),
+      discountBdt: Number(rpcResult.discount_bdt ?? comboDiscountBdt),
+      shippingBdt: Number(rpcResult.shipping_bdt ?? shippingFee),
+      totalBdt: Number(rpcResult.total_bdt ?? orderTotal),
+      persistedToServer: true,
     };
 
-    // Fire-and-forget email notification to shoptrendbox.bd@gmail.com
+    trackEvent('purchase', {
+      transaction_id: newOrder.orderNumber,
+      value: newOrder.totalBdt,
+      currency: 'BDT',
+      shipping: newOrder.shippingBdt,
+      discount: newOrder.discountBdt,
+    });
+
+    // Non-blocking email alert
     try {
       const itemSummary = cart
         .map((c) => `${c.name} (${c.variantLabel}) x${c.quantity} = ৳${c.priceBdt * c.quantity}`)
@@ -705,7 +529,7 @@ export default function App() {
       // Ignore email webhook errors
     }
 
-    // Fire-and-forget Telegram Bot notification
+    // Non-blocking server-side Telegram notification
     try {
       const tgItems = cart
         .map((c) => `• ${c.name} (${c.variantLabel}) x${c.quantity} = ৳${c.priceBdt * c.quantity}`)
@@ -727,7 +551,7 @@ export default function App() {
         }),
       }).catch(() => {});
     } catch {
-      // Ignore Telegram notification errors
+      // Ignore Telegram webhook errors
     }
 
     setOrders((prev) => [newOrder, ...prev]);
@@ -736,24 +560,119 @@ export default function App() {
     setTrackOrderInput(newOrder.orderNumber);
     setTrackPhoneInput(newOrder.phone);
     setCart([]);
+    idempotencyKeyRef.current = generateIdempotencyKey();
     setIsSubmittingOrder(false);
     navigate('confirmation');
   };
 
-  const handleTrackSubmit = (e: React.FormEvent) => {
+  const handleTrackSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setTrackError('');
+    const orderNum = trackOrderInput.trim();
+    const phoneNum = trackPhoneInput.trim();
+
+    if (!orderNum || !validateBdPhone(phoneNum)) {
+      setTrackedOrder(null);
+      setTrackError('Please enter a valid Order ID and Bangladesh mobile number (e.g., 017XXXXXXXX).');
+      return;
+    }
+
+    // Check live Supabase RPC first so tracking works across sessions/devices
+    if (supabase) {
+      setIsTrackingLoading(true);
+      try {
+        const { data, error } = await supabase.rpc('track_order', {
+          p_order_number: orderNum,
+          p_phone: normalizeBdPhone(phoneNum),
+        });
+        if (!error && data && data.order_number) {
+          const zId = (data.shipping_zone_id as DeliveryZoneId) || 'inside_dhaka';
+          setTrackedOrder({
+            orderNumber: data.order_number,
+            createdAt: new Date(data.created_at).toLocaleString('en-BD', { dateStyle: 'medium', timeStyle: 'short' }),
+            customerName: 'Verified Customer',
+            phone: normalizeBdPhone(phoneNum),
+            zoneId: zId,
+            zoneLabel: DELIVERY_ZONES[zId]?.label || zId,
+            district: data.district || '',
+            address: '',
+            paymentMethod: 'cod',
+            paymentStatus: 'cod_pending',
+            orderStatus: mapDbStatusToLabel(data.order_status),
+            courierPartner: 'Pending Assignment',
+            items: Array.isArray(data.items)
+              ? data.items.map((it: any, idx: number) => ({
+                  productId: `tracked-${idx}`,
+                  variantId: `tracked-var-${idx}`,
+                  name: it.product_name,
+                  variantLabel: it.variant_label,
+                  sku: '',
+                  priceBdt: it.unit_price_bdt,
+                  image: HERO_IMAGE,
+                  quantity: it.quantity,
+                  maxStock: it.quantity,
+                }))
+              : [],
+            subtotalBdt: data.subtotal_bdt,
+            discountBdt: data.discount_bdt || 0,
+            shippingBdt: data.shipping_bdt,
+            totalBdt: data.total_bdt,
+            persistedToServer: true,
+          });
+          setIsTrackingLoading(false);
+          return;
+        }
+      } catch {
+        // Fallback to local session list if track_order RPC isn't migrated yet
+      } finally {
+        setIsTrackingLoading(false);
+      }
+    }
+
+    const cleanSuffix = normalizeBdPhone(phoneNum).slice(-8);
     const found = orders.find(
       (o) =>
-        o.orderNumber.toLowerCase() === trackOrderInput.trim().toLowerCase() &&
-        o.phone.replace(/[\s-]/g, '').endsWith(trackPhoneInput.trim().replace(/[\s-]/g, '').slice(-8))
+        o.orderNumber.toLowerCase() === orderNum.toLowerCase() &&
+        normalizeBdPhone(o.phone).endsWith(cleanSuffix)
     );
     if (!found) {
       setTrackedOrder(null);
-      setTrackError('No matching order found in this session. Place an order first to track it.');
+      setTrackError('No matching order found. Double-check your Order ID and mobile number.');
       return;
     }
     setTrackedOrder(found);
+  };
+
+  const handleContactSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setContactError('');
+    if (!validateBdPhone(contactForm.phone)) {
+      setContactError('Please enter a valid Bangladesh mobile number (01XXXXXXXXX).');
+      return;
+    }
+    setContactSubmitting(true);
+    try {
+      const res = await fetch('https://formsubmit.co/ajax/shoptrendbox.bd@gmail.com', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          _subject: `TREND BOX Support: ${contactForm.topic} (${contactForm.name})`,
+          Name: contactForm.name.trim(),
+          Phone: normalizeBdPhone(contactForm.phone),
+          Topic: contactForm.topic,
+          Message: contactForm.message.trim(),
+        }),
+      });
+      if (!res.ok) {
+        throw new Error('Failed to send message');
+      }
+      setContactSubmitted(true);
+      showToast('Message sent to TREND BOX support');
+    } catch {
+      setContactError('Could not send your message right now. Please message us directly on WhatsApp.');
+    } finally {
+      setContactSubmitting(false);
+    }
   };
 
   // ==========================================================================
@@ -776,6 +695,8 @@ export default function App() {
           <img
             src={activeVar.image || product.image}
             alt={`${product.name} - ${activeVar.label}`}
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
           <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
@@ -802,10 +723,7 @@ export default function App() {
         <div className="p-4 flex flex-col flex-1">
           <div className="flex items-center justify-between text-xs text-zinc-500 mb-1">
             <span className="font-medium text-orange-600">{product.category}</span>
-            <span className="flex items-center gap-1 font-medium text-zinc-700">
-              <Star className="w-3.5 h-3.5 fill-orange-500 text-orange-500" />
-              {product.rating} ({product.reviewCount})
-            </span>
+            <span className="text-[11px] font-mono text-zinc-500">{activeVar.sku}</span>
           </div>
 
           <h3
@@ -814,7 +732,9 @@ export default function App() {
           >
             {product.name}
           </h3>
-          <p className="text-xs text-zinc-500 line-clamp-1 mb-2.5">{activeVar.label} • {activeVar.stock} pcs in stock</p>
+          <p className="text-xs text-zinc-500 line-clamp-1 mb-2.5">
+            {activeVar.label} • {activeVar.stock > 0 ? `${activeVar.stock} pcs in stock` : 'Out of stock'}
+          </p>
 
           {/* Interactive Color Swatches */}
           <div className="flex items-center gap-2 mb-3">
@@ -880,13 +800,13 @@ export default function App() {
           <div className="lg:col-span-6 space-y-5 z-10">
             <div className="inline-flex items-center gap-2 bg-orange-500/15 border border-orange-500/30 text-orange-400 text-xs font-semibold px-3 py-1.5 rounded-full">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Special Offer: Buy Any 2 Bags & Get 10% Off!</span>
+              <span>Special Offer: Buy Any 2 Bags &amp; Get 10% Off!</span>
             </div>
             <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.1]">
               Stylish Ladies’ Bags at <span className="text-orange-500">৳650 Only.</span>
             </h1>
             <p className="text-zinc-300 text-sm sm:text-base max-w-lg leading-relaxed">
-              Imported trendy crossbody & mini saddle bags with multiple colors in stock — Cash on Delivery across Bangladesh with zero advance payment.
+              Imported trendy crossbody &amp; mini saddle bags with multiple colors in stock — Cash on Delivery across Bangladesh with zero advance payment.
             </p>
             <div className="flex flex-wrap gap-3 pt-1">
               <button
@@ -910,10 +830,10 @@ export default function App() {
                 <CheckCircle2 className="w-4 h-4 text-orange-500" /> Inside Dhaka ৳70
               </span>
               <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-orange-500" /> Outside Dhaka ৳130
+                <CheckCircle2 className="w-4 h-4 text-orange-500" /> Dhaka Sub-Area ৳100
               </span>
               <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-orange-500" /> 10% Off on 2+ Bags
+                <CheckCircle2 className="w-4 h-4 text-orange-500" /> Outside Dhaka ৳130
               </span>
             </div>
           </div>
@@ -923,6 +843,8 @@ export default function App() {
               <img
                 src={HERO_IMAGE}
                 alt="TREND BOX stylish ladies crossbody bag"
+                fetchPriority="high"
+                decoding="async"
                 className="w-full h-auto object-cover"
               />
               <div className="absolute bottom-3 left-3 right-3 bg-zinc-950/85 backdrop-blur-md border border-zinc-800 rounded-xl p-3 flex items-center justify-between">
@@ -998,7 +920,7 @@ export default function App() {
             <span className="inline-block bg-orange-500 text-white text-[11px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider">
               Combo Offer Active
             </span>
-            <h2 className="text-2xl sm:text-3xl font-extrabold">Buy Any 2 Bags Together & Save 10%</h2>
+            <h2 className="text-2xl sm:text-3xl font-extrabold">Buy Any 2 Bags Together &amp; Save 10%</h2>
             <p className="text-sm text-zinc-300">
               Mix any two colors or styles! Regular ৳1,300 → Combo Price ৳1,170 (+ delivery charge). Discount applies automatically in your cart.
             </p>
@@ -1046,7 +968,6 @@ export default function App() {
             <option value="featured">Sort: Featured</option>
             <option value="price_asc">Price: Low to High</option>
             <option value="price_desc">Price: High to Low</option>
-            <option value="rating">Top Rated</option>
           </select>
 
           <label className="inline-flex items-center gap-2 px-3 py-2 border border-zinc-300 rounded-xl text-xs font-semibold cursor-pointer select-none bg-white">
@@ -1143,10 +1064,6 @@ export default function App() {
                 {currentProduct.category}
               </span>
               <span className="text-xs text-zinc-500 font-mono">SKU: {currentVariant.sku}</span>
-              <span className="ml-auto flex items-center gap-1 text-xs font-bold text-zinc-800">
-                <Star className="w-4 h-4 fill-orange-500 text-orange-500" />
-                {currentProduct.rating} ({currentProduct.reviewCount} reviews)
-              </span>
             </div>
 
             <div>
@@ -1170,7 +1087,7 @@ export default function App() {
 
             <div className="bg-orange-50 border border-orange-200 rounded-xl p-3 text-xs text-orange-800 font-semibold flex items-center gap-2">
               <Tag className="w-4 h-4 text-orange-600 shrink-0" />
-              Buy 2 or more bags together & get 10% instant discount (৳585/bag instead of ৳650)!
+              Buy 2 or more bags together &amp; get 10% instant discount (৳585/bag instead of ৳650)!
             </div>
 
             <p className="text-sm text-zinc-700 leading-relaxed">{currentProduct.description}</p>
@@ -1179,7 +1096,7 @@ export default function App() {
             <div className="space-y-2.5 pt-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-zinc-900 uppercase tracking-wider">Select Color</span>
-                <span className="font-semibold text-emerald-600">
+                <span className={`font-semibold ${currentVariant.stock > 0 ? 'text-emerald-600' : 'text-red-600'}`}>
                   {currentVariant.stock > 0 ? `${currentVariant.stock} pcs available` : 'Out of Stock'}
                 </span>
               </div>
@@ -1261,12 +1178,15 @@ export default function App() {
                   </li>
                 ))}
               </ul>
-              <div className="pt-2 border-t border-zinc-200 grid grid-cols-2 gap-2 text-xs text-zinc-600">
+              <div className="pt-2 border-t border-zinc-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-zinc-600">
                 <div className="flex items-center gap-1.5">
-                  <Truck className="w-4 h-4 text-zinc-900" /> Inside Dhaka: ৳70 (24–48h)
+                  <Truck className="w-4 h-4 text-zinc-900 shrink-0" /> Dhaka City: ৳70
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-zinc-900" /> Outside Dhaka: ৳130 (48–72h)
+                  <Truck className="w-4 h-4 text-zinc-900 shrink-0" /> Sub-Area: ৳100
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-zinc-900 shrink-0" /> Outside Dhaka: ৳130
                 </div>
               </div>
             </div>
@@ -1301,7 +1221,6 @@ export default function App() {
         </button>
       </div>
 
-      {/* Combo Banner */}
       {cartCount === 1 && (
         <div className="bg-orange-50 border border-orange-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-xs sm:text-sm font-semibold text-orange-900">
@@ -1414,7 +1333,10 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={() => navigate('checkout')}
+              onClick={() => {
+                trackEvent('begin_checkout', { value: orderTotal, currency: 'BDT', items_count: cartCount });
+                navigate('checkout');
+              }}
               className="w-full py-3.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm transition-colors shadow-lg shadow-orange-500/20"
             >
               Proceed to Fast Checkout
@@ -1564,7 +1486,7 @@ export default function App() {
                   <CreditCard className="w-5 h-5 text-zinc-500" />
                   <div>
                     <p className="text-sm font-bold text-zinc-800">bKash / SSLCommerz</p>
-                    <p className="text-xs text-zinc-500">Modular gateway ready (Coming Soon)</p>
+                    <p className="text-xs text-zinc-500">Online payment gateway integration planned</p>
                   </div>
                 </div>
                 <span className="text-[11px] font-semibold text-zinc-600 bg-zinc-200 px-2.5 py-1 rounded-full">
@@ -1618,7 +1540,7 @@ export default function App() {
               disabled={isSubmittingOrder}
               className="w-full py-3.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-bold text-sm transition-colors"
             >
-              {isSubmittingOrder ? 'Placing Order...' : `Confirm Order (${formatBDT(orderTotal)})`}
+              {isSubmittingOrder ? 'Confirming Order...' : `Confirm Order (${formatBDT(orderTotal)})`}
             </button>
           </div>
         </form>
@@ -1640,7 +1562,7 @@ export default function App() {
             Thank You, {order.customerName}!
           </h1>
           <p className="text-sm text-zinc-600 max-w-md mx-auto">
-            Your order <span className="font-mono font-bold text-zinc-950">{order.orderNumber}</span> has been received. Our team will call <span className="font-semibold">{order.phone}</span> to confirm before dispatch.
+            Your order <span className="font-mono font-bold text-zinc-950">{order.orderNumber}</span> has been saved. Our team will call <span className="font-semibold">{order.phone}</span> to confirm before dispatch.
           </p>
 
           <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-4 text-left text-xs sm:text-sm space-y-2 mt-4">
@@ -1734,9 +1656,10 @@ export default function App() {
           />
           <button
             type="submit"
-            className="bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm rounded-xl py-2.5 transition-colors"
+            disabled={isTrackingLoading}
+            className="bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-bold text-sm rounded-xl py-2.5 transition-colors"
           >
-            Check Status
+            {isTrackingLoading ? 'Checking...' : 'Check Status'}
           </button>
         </form>
 
@@ -1750,32 +1673,54 @@ export default function App() {
               <div>
                 <p className="text-xs text-zinc-500">Order Reference</p>
                 <h2 className="text-lg font-extrabold font-mono text-zinc-950">{trackedOrder.orderNumber}</h2>
+                <p className="text-xs text-zinc-500 mt-0.5">{trackedOrder.createdAt} • {trackedOrder.district}</p>
               </div>
               <span className="bg-orange-500/10 text-orange-600 text-xs font-bold px-3 py-1.5 rounded-full">
                 {trackedOrder.orderStatus}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              {steps.map((step, idx) => {
-                const active = idx <= currentStepIdx;
-                return (
-                  <div
-                    key={step}
-                    className={`p-3 rounded-xl border text-xs ${
-                      active ? 'border-orange-500 bg-orange-50 text-zinc-950 font-bold' : 'border-zinc-200 text-zinc-400'
-                    }`}
-                  >
-                    <p className="text-[10px] uppercase mb-1">Step {idx + 1}</p>
-                    {step}
+            {trackedOrder.orderStatus === 'Cancelled' ? (
+              <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-xs sm:text-sm text-red-700 font-semibold">
+                This order has been cancelled. Contact WhatsApp (+880 1616-396889) for assistance.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {steps.map((step, idx) => {
+                  const active = idx <= currentStepIdx;
+                  return (
+                    <div
+                      key={step}
+                      className={`p-3 rounded-xl border text-xs ${
+                        active ? 'border-orange-500 bg-orange-50 text-zinc-950 font-bold' : 'border-zinc-200 text-zinc-400'
+                      }`}
+                    >
+                      <p className="text-[10px] uppercase mb-1">Step {idx + 1}</p>
+                      {step}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {trackedOrder.items.length > 0 && (
+              <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 space-y-2 text-xs sm:text-sm">
+                {trackedOrder.items.map((it, idx) => (
+                  <div key={idx} className="flex justify-between">
+                    <span>{it.name} ({it.variantLabel}) × {it.quantity}</span>
+                    <span className="font-bold">{formatBDT(it.priceBdt * it.quantity)}</span>
                   </div>
-                );
-              })}
-            </div>
+                ))}
+                <div className="border-t border-zinc-200 pt-2 flex justify-between font-extrabold text-zinc-950">
+                  <span>Total Payable (COD)</span>
+                  <span className="text-orange-600">{formatBDT(trackedOrder.totalBdt)}</span>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="bg-zinc-50 border border-dashed border-zinc-300 rounded-2xl p-8 text-center text-sm text-zinc-500">
-            No order selected yet. Place an order from Shop to track it here.
+            Enter your Order ID and phone number above to check your order status.
           </div>
         )}
       </div>
@@ -1787,7 +1732,7 @@ export default function App() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 pb-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950">Customer Account</h1>
-          <p className="text-xs sm:text-sm text-zinc-500">View your recent orders and saved details</p>
+          <p className="text-xs sm:text-sm text-zinc-500">View your recent orders from this browser session</p>
         </div>
         <div className="flex gap-2">
           {(['orders', 'profile', 'addresses'] as const).map((tab) => (
@@ -1808,7 +1753,7 @@ export default function App() {
       {accountTab === 'orders' && (
         orders.length === 0 ? (
           <div className="bg-zinc-50 border border-dashed border-zinc-300 rounded-2xl p-8 text-center text-sm text-zinc-500">
-            You haven’t placed any orders in this session yet.
+            You haven’t placed any orders in this session yet. Use Track Order to look up past orders by ID and phone.
           </div>
         ) : (
           <div className="space-y-3">
@@ -1851,23 +1796,59 @@ export default function App() {
               TB
             </div>
             <div>
-              <h2 className="font-bold text-zinc-950">Guest Customer</h2>
-              <p className="text-xs text-zinc-500">Supabase Auth ready for Phone/Email login</p>
+              <h2 className="font-bold text-zinc-950">Guest Checkout Enabled</h2>
+              <p className="text-xs text-zinc-500">No account required to place Cash on Delivery orders</p>
             </div>
           </div>
           <div className="text-xs bg-zinc-50 border border-zinc-200 rounded-xl p-3 text-zinc-600 flex items-center gap-2">
             <Lock className="w-4 h-4 text-orange-500 shrink-0" />
-            Protected by Supabase Row Level Security (RLS).
+            Order records are protected by Supabase Row Level Security (RLS).
           </div>
         </div>
       )}
 
       {accountTab === 'addresses' && (
         <div className="bg-white border border-zinc-200 rounded-2xl p-6 max-w-lg space-y-2">
-          <h2 className="font-bold text-sm text-zinc-950">Saved Addresses</h2>
-          <p className="text-xs text-zinc-500">Addresses entered during checkout appear after sign-in.</p>
+          <h2 className="font-bold text-sm text-zinc-950">Delivery Coverage</h2>
+          <p className="text-xs text-zinc-500">
+            We deliver nationwide across all 64 districts of Bangladesh from Uttara, Dhaka-1230.
+          </p>
         </div>
       )}
+    </div>
+  );
+
+  const renderAbout = () => (
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950">About TREND BOX</h1>
+      <div className="bg-white border border-zinc-200 rounded-2xl p-6 space-y-4 text-sm text-zinc-700 leading-relaxed">
+        <p>
+          <strong>TREND BOX</strong> is a Bangladesh-based online boutique operating from Uttara, Dhaka-1230, focused on curated imported ladies’ crossbody and mini saddle bags at honest prices.
+        </p>
+        <p>
+          We believe online shopping in Bangladesh should be straightforward and risk-free: transparent BDT pricing (৳650 per bag), automatic 10% savings when you buy 2 or more bags together, and 100% Cash on Delivery across all 64 districts.
+        </p>
+        <p>
+          Every parcel is checked before dispatch and backed by our 7-day replacement guarantee for manufacturing defects.
+        </p>
+      </div>
+    </div>
+  );
+
+  const renderFaq = () => (
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <div className="flex items-center gap-2">
+        <HelpCircle className="w-6 h-6 text-orange-500" />
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950">Frequently Asked Questions</h1>
+      </div>
+      <div className="space-y-3">
+        {FAQ_ITEMS.map((item) => (
+          <div key={item.q} className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-1.5">
+            <h2 className="font-bold text-sm sm:text-base text-zinc-950">{item.q}</h2>
+            <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed">{item.a}</p>
+          </div>
+        ))}
+      </div>
     </div>
   );
 
@@ -1924,8 +1905,8 @@ export default function App() {
         {contactSubmitted ? (
           <div className="text-center py-8 space-y-3">
             <CheckCircle2 className="w-10 h-10 text-orange-500 mx-auto" />
-            <h2 className="font-bold text-lg text-zinc-950">Message Received</h2>
-            <p className="text-sm text-zinc-500">Thank you for contacting TREND BOX.</p>
+            <h2 className="font-bold text-lg text-zinc-950">Message Sent</h2>
+            <p className="text-sm text-zinc-500">Thank you for contacting TREND BOX. We will reply shortly.</p>
             <button
               type="button"
               onClick={() => {
@@ -1938,14 +1919,12 @@ export default function App() {
             </button>
           </div>
         ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setContactSubmitted(true);
-              showToast('Support message recorded');
-            }}
-            className="space-y-4"
-          >
+          <form onSubmit={handleContactSubmit} className="space-y-4">
+            {contactError && (
+              <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl p-3">
+                {contactError}
+              </div>
+            )}
             <div className="grid sm:grid-cols-2 gap-4">
               <input
                 type="text"
@@ -1970,7 +1949,7 @@ export default function App() {
               className="w-full px-3.5 py-2.5 text-sm border border-zinc-300 rounded-xl bg-white"
             >
               <option>Order Support</option>
-              <option>Warranty & Return</option>
+              <option>Warranty &amp; Return</option>
               <option>Wholesale / Bulk Inquiry</option>
             </select>
             <textarea
@@ -1983,9 +1962,10 @@ export default function App() {
             />
             <button
               type="submit"
-              className="w-full py-3 rounded-xl bg-zinc-950 hover:bg-orange-500 text-white font-bold text-sm transition-colors"
+              disabled={contactSubmitting}
+              className="w-full py-3 rounded-xl bg-zinc-950 hover:bg-orange-500 disabled:opacity-50 text-white font-bold text-sm transition-colors"
             >
-              Send Message
+              {contactSubmitting ? 'Sending...' : 'Send Message'}
             </button>
           </form>
         )}
@@ -1993,35 +1973,55 @@ export default function App() {
     </div>
   );
 
-  const renderPolicy = (type: 'privacy' | 'terms') => (
+  const renderPolicy = (type: 'privacy' | 'terms' | 'returns') => (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-5">
       <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950">
-        {type === 'privacy' ? 'Privacy Policy' : 'Terms & Conditions'}
+        {type === 'privacy'
+          ? 'Privacy Policy'
+          : type === 'returns'
+          ? 'Return & Replacement Policy'
+          : 'Terms & Conditions'}
       </h1>
       <p className="text-xs text-zinc-500">Effective Date: December 2026 • TREND BOX Bangladesh</p>
 
-      {type === 'privacy' ? (
+      {type === 'privacy' && (
         <div className="space-y-4 text-sm text-zinc-700 leading-relaxed bg-white border border-zinc-200 rounded-2xl p-6">
           <p>
             <strong>1. Information We Collect:</strong> When you place an order on TREND BOX, we collect your name, Bangladesh mobile number, delivery address, and order details solely to fulfill and deliver your purchase.
           </p>
           <p>
-            <strong>2. Courier Sharing:</strong> Your delivery contact details are shared strictly with authorized Bangladesh courier partners (Steadfast, Pathao Courier, or REDX) to complete Cash on Delivery shipments.
+            <strong>2. Courier Sharing:</strong> Your delivery contact details are shared strictly with authorized Bangladesh courier partners to complete Cash on Delivery shipments.
           </p>
           <p>
             <strong>3. Data Security:</strong> Customer records are stored securely in Supabase PostgreSQL with Row Level Security (RLS).
           </p>
         </div>
-      ) : (
+      )}
+
+      {type === 'terms' && (
         <div className="space-y-4 text-sm text-zinc-700 leading-relaxed bg-white border border-zinc-200 rounded-2xl p-6">
           <p>
-            <strong>1. Pricing & Combo Discount:</strong> All prices are in BDT (৳). Buying 2 or more bags in a single order automatically applies a 10% combo discount on the product subtotal.
+            <strong>1. Pricing &amp; Combo Discount:</strong> All prices are in BDT (৳). Buying 2 or more bags in a single order automatically applies a 10% combo discount on the product subtotal.
           </p>
           <p>
-            <strong>2. Cash on Delivery:</strong> Orders may require a brief phone confirmation before dispatch. Inside Dhaka delivery takes 24–48 hours; outside Dhaka takes 48–72 hours.
+            <strong>2. Cash on Delivery:</strong> Orders may require a brief phone confirmation before dispatch. Inside Dhaka City delivery takes 24–48 hours (৳70); Dhaka Sub-Area takes 24–72 hours (৳100); Outside Dhaka takes 48–72 hours (৳130).
           </p>
           <p>
             <strong>3. 7-Day Replacement Policy:</strong> Manufacturing defects or wrong items reported within 7 days of delivery qualify for free replacement.
+          </p>
+        </div>
+      )}
+
+      {type === 'returns' && (
+        <div className="space-y-4 text-sm text-zinc-700 leading-relaxed bg-white border border-zinc-200 rounded-2xl p-6">
+          <p>
+            <strong>1. Eligibility:</strong> If you receive a defective, damaged, or wrong-color bag, you may request a free replacement within 7 days of delivery.
+          </p>
+          <p>
+            <strong>2. How to Request:</strong> Send your Order ID and a clear photo or unboxing clip to our WhatsApp support (+880 1616-396889) or email shoptrendbox.bd@gmail.com.
+          </p>
+          <p>
+            <strong>3. Condition:</strong> Returned items must be unused with original tags and fur-ball charm (if included).
           </p>
         </div>
       )}
@@ -2035,7 +2035,7 @@ export default function App() {
           <span className="text-[11px] font-bold uppercase tracking-wider text-orange-400">
             TREND BOX Admin
           </span>
-          <h1 className="text-xl sm:text-2xl font-extrabold">Operations & Live Orders</h1>
+          <h1 className="text-xl sm:text-2xl font-extrabold">Operations &amp; Live Orders</h1>
           <p className="text-xs text-zinc-400 mt-1">
             {adminUserEmail
               ? `Signed in as ${adminUserEmail}`
@@ -2182,10 +2182,10 @@ export default function App() {
       <div className="bg-zinc-950 text-white text-[11px] sm:text-xs py-2 px-4 border-b border-zinc-800">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
           <p className="truncate">
-            <span className="text-orange-400 font-bold">COMBO OFFER:</span> Buy Any 2+ Bags & Get 10% Off • COD All Over BD
+            <span className="text-orange-400 font-bold">COMBO OFFER:</span> Buy Any 2+ Bags &amp; Get 10% Off • COD All Over BD
           </p>
           <span className="shrink-0 inline-flex items-center gap-1 text-zinc-300 font-medium">
-            <Globe className="w-3.5 h-3.5 text-orange-400" /> EN (বাংলা Soon)
+            <Globe className="w-3.5 h-3.5 text-orange-400" /> Bangladesh (BDT ৳)
           </span>
         </div>
       </div>
@@ -2222,7 +2222,7 @@ export default function App() {
               { id: 'home', label: 'Home' },
               { id: 'shop', label: 'Shop' },
               { id: 'tracking', label: 'Track Order' },
-              { id: 'account', label: 'Account' },
+              { id: 'faq', label: 'FAQ' },
               { id: 'contact', label: 'Contact' },
               { id: 'admin', label: 'Admin' },
             ].map((item) => (
@@ -2270,7 +2270,8 @@ export default function App() {
               { id: 'shop', label: 'Shop All Bags' },
               { id: 'cart', label: `Shopping Cart (${cartCount})` },
               { id: 'tracking', label: 'Order Tracking' },
-              { id: 'account', label: 'Customer Account' },
+              { id: 'faq', label: 'FAQ' },
+              { id: 'about', label: 'About Us' },
               { id: 'contact', label: 'Contact Us' },
               { id: 'admin', label: 'Admin' },
             ].map((item) => (
@@ -2297,6 +2298,9 @@ export default function App() {
         {page === 'confirmation' && renderConfirmation()}
         {page === 'tracking' && renderTracking()}
         {page === 'account' && renderAccount()}
+        {page === 'about' && renderAbout()}
+        {page === 'faq' && renderFaq()}
+        {page === 'returns' && renderPolicy('returns')}
         {page === 'contact' && renderContact()}
         {page === 'privacy' && renderPolicy('privacy')}
         {page === 'terms' && renderPolicy('terms')}
@@ -2337,7 +2341,7 @@ export default function App() {
           </div>
 
           <div className="space-y-2 text-xs">
-            <h3 className="font-bold text-white uppercase tracking-wider mb-3">Shop & Orders</h3>
+            <h3 className="font-bold text-white uppercase tracking-wider mb-3">Shop &amp; Orders</h3>
             <button type="button" onClick={() => navigate('shop')} className="block hover:text-orange-400">
               All Bags
             </button>
@@ -2353,7 +2357,16 @@ export default function App() {
           </div>
 
           <div className="space-y-2 text-xs">
-            <h3 className="font-bold text-white uppercase tracking-wider mb-3">Support & Legal</h3>
+            <h3 className="font-bold text-white uppercase tracking-wider mb-3">Support &amp; Legal</h3>
+            <button type="button" onClick={() => navigate('about')} className="block hover:text-orange-400">
+              About Us
+            </button>
+            <button type="button" onClick={() => navigate('faq')} className="block hover:text-orange-400">
+              FAQ
+            </button>
+            <button type="button" onClick={() => navigate('returns')} className="block hover:text-orange-400">
+              Return &amp; Replacement Policy
+            </button>
             <button type="button" onClick={() => navigate('contact')} className="block hover:text-orange-400">
               Contact Us
             </button>
@@ -2361,14 +2374,14 @@ export default function App() {
               Privacy Policy
             </button>
             <button type="button" onClick={() => navigate('terms')} className="block hover:text-orange-400">
-              Terms & Conditions
+              Terms &amp; Conditions
             </button>
           </div>
 
           <div className="space-y-2 text-xs">
             <h3 className="font-bold text-white uppercase tracking-wider mb-3">Bangladesh Delivery</h3>
             <p className="text-zinc-400">Cash on Delivery (BDT ৳)</p>
-            <p className="text-zinc-500">Inside Dhaka ৳70 • Outside ৳130</p>
+            <p className="text-zinc-500">Dhaka City ৳70 • Sub-Area ৳100 • Outside ৳130</p>
             <p className="text-zinc-500">Combo: Buy 2+ Bags for 10% Off</p>
           </div>
         </div>

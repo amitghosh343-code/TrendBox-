@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
+
+// Load actual src/lib/commerce.ts by stripping TypeScript-only syntax cleanly
+function loadCommerceModule() {
+  const tsPath = path.join(rootDir, 'src', 'lib', 'commerce.ts');
+  let code = fs.readFileSync(tsPath, 'utf8');
+  code = code
+    .replace(/export\s+type\s+[\s\S]*?;\n/g, '')
+    .replace(/export\s+interface\s+\w+\s*\{[\s\S]*?\n\}\n/g, '')
+    .replace(/:\s*Record<[^>]+>/g, '')
+    .replace(/:\s*OrderPricingSummary/g, '')
+    .replace(/:\s*DeliveryZoneId/g, '')
+    .replace(/:\s*PriceLineItem\[\]/g, '')
+    .replace(/:\s*string\b/g, '')
+    .replace(/:\s*(number|boolean)\b/g, '')
+    .replace(/\s+as\s+DbOrderStatus/g, '')
+    .replace(/export\s+const\s+/g, 'const ')
+    .replace(/export\s+function\s+/g, 'function ');
+
+  code += `\nmodule.exports = { DELIVERY_ZONES, formatBDT, normalizeBdPhone, validateBdPhone, calculateOrderPricing, mapDbStatusToLabel, generateIdempotencyKey };`;
+
+  const sandbox = { module: { exports: {} }, crypto: globalThis.crypto };
+  vm.runInNewContext(code, sandbox);
+  return sandbox.module.exports;
+}
+
+const commerce = loadCommerceModule();
+const { default: orderNotifyHandler } = await import(path.join(rootDir, 'api', 'order-notify.js'));
+
+function createMockRes() {
+  const state = { statusCode: 200, body: null };
+  return {
+    state,
+    status(code) {
+      state.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      state.body = payload;
+      return this;
+    },
+  };
+}
+
+test('calculateOrderPricing: 1 bag Inside Dhaka = ৳650 + ৳70 = ৳720 (no discount)', () => {
+  const res = commerce.calculateOrderPricing([{ priceBdt: 650, quantity: 1 }], 'inside_dhaka');
+  assert.equal(res.itemCount, 1);
+  assert.equal(res.subtotalBdt, 650);
+  assert.equal(res.hasComboDiscount, false);
+  assert.equal(res.discountBdt, 0);
+  assert.equal(res.shippingBdt, 70);
+  assert.equal(res.totalBdt, 720);
+});
+
+test('calculateOrderPricing: 2 bags Dhaka Sub-Area = ৳1,300 - 10% (৳130) + ৳100 = ৳1,270', () => {
+  const res = commerce.calculateOrderPricing(
+    [
+      { priceBdt: 650, quantity: 1 },
+      { priceBdt: 650, quantity: 1 },
+    ],
+    'dhaka_sub'
+  );
+  assert.equal(res.itemCount, 2);
+  assert.equal(res.subtotalBdt, 1300);
+  assert.equal(res.hasComboDiscount, true);
+  assert.equal(res.discountBdt, 130);
+  assert.equal(res.shippingBdt, 100);
+  assert.equal(res.totalBdt, 1270);
+});
+
+test('calculateOrderPricing: 3 bags Outside Dhaka = ৳1,950 - ৳195 + ৳130 = ৳1,885', () => {
+  const res = commerce.calculateOrderPricing([{ priceBdt: 650, quantity: 3 }], 'outside_dhaka');
+  assert.equal(res.itemCount, 3);
+  assert.equal(res.subtotalBdt, 1950);
+  assert.equal(res.discountBdt, 195);
+  assert.equal(res.shippingBdt, 130);
+  assert.equal(res.totalBdt, 1885);
+});
+
+test('calculateOrderPricing: empty cart charges ৳0 shipping and ৳0 total', () => {
+  const res = commerce.calculateOrderPricing([], 'outside_dhaka');
+  assert.equal(res.itemCount, 0);
+  assert.equal(res.shippingBdt, 0);
+  assert.equal(res.totalBdt, 0);
+});
+
+test('validateBdPhone & normalizeBdPhone handle BD formats accurately', () => {
+  assert.equal(commerce.validateBdPhone('01616396889'), true);
+  assert.equal(commerce.validateBdPhone('+880 1616-396889'), true);
+  assert.equal(commerce.normalizeBdPhone('+880 1616-396889'), '01616396889');
+  assert.equal(commerce.validateBdPhone('01212345678'), false);
+  assert.equal(commerce.validateBdPhone('12345'), false);
+});
+
+test('mapDbStatusToLabel maps database statuses cleanly', () => {
+  assert.equal(commerce.mapDbStatusToLabel('pending_confirmation'), 'Pending Confirmation');
+  assert.equal(commerce.mapDbStatusToLabel('in_transit'), 'In Transit');
+  assert.equal(commerce.mapDbStatusToLabel('delivered'), 'Delivered');
+});
+
+test('generateIdempotencyKey produces distinct keys', () => {
+  const k1 = commerce.generateIdempotencyKey();
+  const k2 = commerce.generateIdempotencyKey();
+  assert.ok(k1.length >= 10);
+  assert.notEqual(k1, k2);
+});
+
+test('api/order-notify: rejects unsupported methods with 405', async () => {
+  const res = createMockRes();
+  await orderNotifyHandler({ method: 'PUT', query: {} }, res);
+  assert.equal(res.state.statusCode, 405);
+  assert.equal(res.state.body.ok, false);
+});
+
+test('api/order-notify: returns 503 when Telegram env vars are not set (no hardcoded fallback)', async () => {
+  const prevToken = process.env.TELEGRAM_BOT_TOKEN;
+  const prevChat = process.env.TELEGRAM_CHAT_ID;
+  delete process.env.TELEGRAM_BOT_TOKEN;
+  delete process.env.TELEGRAM_CHAT_ID;
+
+  const res = createMockRes();
+  await orderNotifyHandler({ method: 'POST', body: { orderNumber: 'TB-1', customerName: 'Test', phone: '01711111111' } }, res);
+  assert.equal(res.state.statusCode, 503);
+  assert.equal(res.state.body.ok, false);
+
+  if (prevToken !== undefined) process.env.TELEGRAM_BOT_TOKEN = prevToken;
+  if (prevChat !== undefined) process.env.TELEGRAM_CHAT_ID = prevChat;
+});
+
+test('api/order-notify: validates required fields and forwards sanitized payload', async () => {
+  process.env.TELEGRAM_BOT_TOKEN = 'dummy-token';
+  process.env.TELEGRAM_CHAT_ID = '123456';
+
+  const badRes = createMockRes();
+  await orderNotifyHandler({ method: 'POST', body: { orderNumber: 'TB-1' } }, badRes);
+  assert.equal(badRes.state.statusCode, 400);
+
+  const origFetch = globalThis.fetch;
+  let capturedUrl = '';
+  let capturedPayload = null;
+  globalThis.fetch = async (url, init) => {
+    capturedUrl = url;
+    capturedPayload = JSON.parse(init.body);
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+
+  const okRes = createMockRes();
+  await orderNotifyHandler(
+    {
+      method: 'POST',
+      body: {
+        orderNumber: 'TB-202612-ABC123',
+        customerName: 'Nusrat Jahan',
+        phone: '01711111111',
+        address: 'House 12, Uttara',
+        district: 'Dhaka',
+        zoneLabel: 'Inside Dhaka City',
+        itemsText: 'Two-Tone Patchwork Bag x2',
+        discountBdt: 130,
+        shippingBdt: 70,
+        totalBdt: 1240,
+      },
+    },
+    okRes
+  );
+
+  globalThis.fetch = origFetch;
+  delete process.env.TELEGRAM_BOT_TOKEN;
+  delete process.env.TELEGRAM_CHAT_ID;
+
+  assert.equal(okRes.state.statusCode, 200);
+  assert.equal(okRes.state.body.ok, true);
+  assert.ok(capturedUrl.includes('botdummy-token/sendMessage'));
+  assert.equal(capturedPayload.chat_id, '123456');
+  assert.ok(capturedPayload.text.includes('TB-202612-ABC123'));
+  assert.ok(capturedPayload.text.includes('1240'));
+});
