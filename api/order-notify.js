@@ -14,7 +14,7 @@ function cleanText(value, maxLen) {
 }
 
 export default async function handler(req, res) {
-  const isTest = req.method === 'GET' && req.query && req.query.test === '1';
+  const isTest = req.method === 'GET' && ((req.query && req.query.test === '1') || (typeof req.url === 'string' && req.url.includes('test=1')));
   if (req.method !== 'POST' && !isTest) {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
