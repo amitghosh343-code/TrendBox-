@@ -24,6 +24,7 @@ import {
   Filter,
   Tag,
   HelpCircle,
+  Download,
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import {
@@ -51,6 +52,7 @@ import {
 } from './data/catalog';
 import { trackEvent } from './lib/analytics';
 import { TRANSLATIONS, type Lang } from './lib/i18n';
+import { computeAdminStats, buildOrdersCsv } from './lib/adminUtils';
 
 const WhatsAppIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
@@ -81,9 +83,49 @@ type PageRoute =
   | 'terms'
   | 'admin';
 
+const ROUTE_PATHS: Record<PageRoute, string> = {
+  home: '/',
+  shop: '/shop',
+  product: '/product',
+  cart: '/cart',
+  checkout: '/checkout',
+  confirmation: '/confirmation',
+  tracking: '/tracking',
+  account: '/account',
+  about: '/about',
+  faq: '/faq',
+  returns: '/returns',
+  contact: '/contact',
+  privacy: '/privacy',
+  terms: '/terms',
+  admin: '/admin',
+};
+
+function parseRouteFromPath(pathname: string): { page: PageRoute; productSlug?: string } {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean.startsWith('/product/')) {
+    return { page: 'product', productSlug: decodeURIComponent(clean.slice('/product/'.length)) };
+  }
+  const entry = (Object.entries(ROUTE_PATHS) as [PageRoute, string][]).find(([, p]) => p === clean);
+  return { page: entry ? entry[0] : 'home' };
+}
+
+function loadSavedCart(): CartItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem('trendbox_cart_v1');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function App() {
   const [products, setProducts] = useState<Product[]>(REAL_PRODUCTS);
-  const [page, setPage] = useState<PageRoute>('home');
+  const initialRoute = useMemo(() => (typeof window !== 'undefined' ? parseRouteFromPath(window.location.pathname) : { page: 'home' as PageRoute }), []);
+  const [page, setPage] = useState<PageRoute>(initialRoute.page);
   const [selectedProductId, setSelectedProductId] = useState<string>(REAL_PRODUCTS[0].id);
   const [selectedVariantId, setSelectedVariantId] = useState<string>(REAL_PRODUCTS[0].variants[0].id);
   const [detailQty, setDetailQty] = useState<number>(1);
@@ -95,8 +137,8 @@ export default function App() {
   const [sortBy, setSortBy] = useState<'featured' | 'price_asc' | 'price_desc'>('featured');
   const [inStockOnly, setInStockOnly] = useState<boolean>(false);
 
-  // Cart & Orders state
-  const [cart, setCart] = useState<CartItem[]>([]);
+  // Cart & Orders state (persisted in localStorage)
+  const [cart, setCart] = useState<CartItem[]>(loadSavedCart);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [latestOrder, setLatestOrder] = useState<OrderRecord | null>(null);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState<boolean>(false);
@@ -107,6 +149,7 @@ export default function App() {
   const [checkoutPhone, setCheckoutPhone] = useState<string>('');
   const [checkoutZone, setCheckoutZone] = useState<DeliveryZoneId>('inside_dhaka');
   const [checkoutDistrict, setCheckoutDistrict] = useState<string>('Dhaka');
+  const [checkoutArea, setCheckoutArea] = useState<string>('');
   const [checkoutAddress, setCheckoutAddress] = useState<string>('');
   const [checkoutNote, setCheckoutNote] = useState<string>('');
   const [checkoutError, setCheckoutError] = useState<string>('');
@@ -132,7 +175,20 @@ export default function App() {
 
   // Admin state
   const [adminUserEmail, setAdminUserEmail] = useState<string | null>(null);
-  const [adminTab, setAdminTab] = useState<'orders' | 'inventory'>('orders');
+  const [adminTab, setAdminTab] = useState<'orders' | 'inventory' | 'business'>('orders');
+  const [newProdName, setNewProdName] = useState<string>('');
+  const [newProdPrice, setNewProdPrice] = useState<number>(650);
+  const [newProdSku, setNewProdSku] = useState<string>('');
+  const [newProdColor, setNewProdColor] = useState<string>('Black');
+  const [newProdStock, setNewProdStock] = useState<number>(20);
+  const [newProdImage, setNewProdImage] = useState<string>('/images/bag_pw_black.jpg');
+  const [creatingProduct, setCreatingProduct] = useState<boolean>(false);
+  const [zoneEdits, setZoneEdits] = useState<Record<string, { feeBdt: number; eta: string }>>({
+    inside_dhaka: { feeBdt: 70, eta: '24–48 Hours' },
+    dhaka_sub: { feeBdt: 100, eta: '24–72 Hours' },
+    outside_dhaka: { feeBdt: 130, eta: '48–72 Hours' },
+  });
+  const [savingZoneId, setSavingZoneId] = useState<string | null>(null);
   const [adminOrderSearch, setAdminOrderSearch] = useState<string>('');
   const [adminStatusFilter, setAdminStatusFilter] = useState<string>('all');
   const [inventoryEdits, setInventoryEdits] = useState<Record<string, { stock: number; priceBdt: number }>>({});
@@ -142,6 +198,42 @@ export default function App() {
   const [adminAuthError, setAdminAuthError] = useState<string>('');
   const [adminLoading, setAdminLoading] = useState<boolean>(false);
   const [liveAdminOrders, setLiveAdminOrders] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('trendbox_cart_v1', JSON.stringify(cart));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    if (initialRoute.productSlug) {
+      const matched = products.find((p) => p.slug === initialRoute.productSlug);
+      if (matched) {
+        setSelectedProductId(matched.id);
+        setSelectedVariantId(matched.variants[0]?.id || '');
+      }
+    }
+  }, [initialRoute.productSlug, products]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const parsed = parseRouteFromPath(window.location.pathname);
+      setPage(parsed.page);
+      if (parsed.productSlug) {
+        const matched = products.find((p) => p.slug === parsed.productSlug);
+        if (matched) {
+          setSelectedProductId(matched.id);
+          setSelectedVariantId(matched.variants[0]?.id || '');
+        }
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [products]);
 
   // Live Supabase product sync (preserving color-specific variant images & highlights)
   useEffect(() => {
@@ -314,6 +406,121 @@ export default function App() {
     showToast(`Updated ${variant.sku} (${nextStock} pcs • ৳${nextPrice})`);
   };
 
+  const handleExportOrdersCsv = (rows: any[]) => {
+    const csv = buildOrdersCsv(rows);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `trendbox-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${rows.length} orders to CSV`);
+  };
+
+  const handleAdminCreateProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase || !newProdName.trim() || !newProdSku.trim()) return;
+    setCreatingProduct(true);
+    const slug = newProdName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const { data: prodData, error: prodErr } = await supabase
+      .from('products')
+      .insert({
+        slug: `${slug}-${Date.now().toString(36).slice(-4)}`,
+        name: newProdName.trim(),
+        category: 'Crossbody & Top-Handle',
+        badge: 'New Arrival',
+        short_desc: 'New collection item added from TREND BOX Admin.',
+        description: 'Added via TREND BOX Admin Control Center.',
+        highlights: ['Quality Tested', 'Cash on Delivery Available'],
+        base_price_bdt: Math.max(0, Math.round(newProdPrice)),
+        is_active: true,
+      })
+      .select()
+      .single();
+
+    if (prodErr || !prodData) {
+      setCreatingProduct(false);
+      showToast(prodErr?.message || 'Failed to create product.');
+      return;
+    }
+
+    const { data: varData, error: varErr } = await supabase
+      .from('product_variants')
+      .insert({
+        product_id: prodData.id,
+        sku: newProdSku.trim().toUpperCase(),
+        label: newProdColor.trim() || 'Standard',
+        color_hex: '#18181b',
+        price_bdt: Math.max(0, Math.round(newProdPrice)),
+        stock: Math.max(0, Math.round(newProdStock)),
+        image_url: newProdImage.trim() || '/images/bag_pw_black.jpg',
+      })
+      .select()
+      .single();
+
+    setCreatingProduct(false);
+    if (varErr || !varData) {
+      showToast(varErr?.message || 'Product created, but variant failed.');
+      return;
+    }
+
+    const newProductObj: Product = {
+      id: prodData.id,
+      slug: prodData.slug,
+      name: prodData.name,
+      shortTagline: prodData.short_desc || 'New collection item added from TREND BOX Admin.',
+      category: 'Crossbody & Top-Handle',
+      badge: prodData.badge,
+      description: prodData.description,
+      highlights: prodData.highlights || ['Quality Tested', 'Cash on Delivery Available'],
+      image: varData.image_url || '/images/bag_pw_black.jpg',
+      basePriceBdt: varData.price_bdt,
+      featured: true,
+      variants: [
+        {
+          id: varData.id,
+          sku: varData.sku,
+          label: varData.label,
+          colorHex: varData.color_hex,
+          priceBdt: varData.price_bdt,
+          stock: varData.stock,
+          image: varData.image_url,
+        },
+      ],
+    };
+    setProducts((prev) => [newProductObj, ...prev]);
+    setNewProdName('');
+    setNewProdSku('');
+    showToast(`Added ${prodData.name} (${varData.sku})`);
+  };
+
+  const handleAdminSaveZone = async (zoneId: string) => {
+    if (!supabase) return;
+    const edit = zoneEdits[zoneId];
+    if (!edit) return;
+    setSavingZoneId(zoneId);
+    const { error } = await supabase
+      .from('shipping_zones')
+      .update({
+        fee_bdt: Math.max(0, Math.round(edit.feeBdt)),
+        eta: edit.eta.trim(),
+      })
+      .eq('id', zoneId);
+    setSavingZoneId(null);
+    if (error) {
+      showToast(`Zone update failed: ${error.message}`);
+      return;
+    }
+    showToast(`Updated shipping zone ${zoneId} (৳${edit.feeBdt})`);
+  };
+
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => {
@@ -321,10 +528,14 @@ export default function App() {
     }, 3000);
   };
 
-  const navigate = (nextPage: PageRoute) => {
+  const navigate = (nextPage: PageRoute, customPath?: string) => {
     setPage(nextPage);
     setMobileMenuOpen(false);
     if (typeof window !== 'undefined') {
+      const targetPath = customPath || ROUTE_PATHS[nextPage] || '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ page: nextPage }, '', targetPath);
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
@@ -338,7 +549,7 @@ export default function App() {
     setSelectedVariantId(chosen.id);
     setDetailQty(1);
     trackEvent('view_item', { item_id: chosen.sku, item_name: product.name, price: chosen.priceBdt });
-    navigate('product');
+    navigate('product', `/product/${encodeURIComponent(product.slug)}`);
   };
 
   const addToCart = (product: Product, variant: ProductVariant, qty: number, goToCheckout = false) => {
@@ -462,8 +673,12 @@ export default function App() {
       setCheckoutError('Please enter a valid Bangladesh mobile number (e.g., 017XXXXXXXX).');
       return;
     }
-    if (checkoutAddress.trim().length < 8) {
-      setCheckoutError('Please enter your complete delivery address (House, Road, Area).');
+    if (checkoutArea.trim().length < 2) {
+      setCheckoutError('Please enter your Area / Thana (e.g., Uttara, Mirpur, Banani).');
+      return;
+    }
+    if (checkoutAddress.trim().length < 6) {
+      setCheckoutError('Please enter your House & Road details.');
       return;
     }
 
@@ -483,7 +698,7 @@ export default function App() {
         p_phone: normalizedPhone,
         p_zone_id: checkoutZone,
         p_district: checkoutDistrict,
-        p_street_address: checkoutAddress.trim(),
+        p_street_address: `${checkoutAddress.trim()}, Area: ${checkoutArea.trim()}`,
         p_delivery_note: checkoutNote.trim() || null,
         p_items: cart.map((c) => ({
           sku: c.sku,
@@ -983,6 +1198,31 @@ export default function App() {
           >
             {t.pickTwo}
           </button>
+        </div>
+      </section>
+
+      {/* Homepage FAQ Preview */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <span className="text-xs font-bold uppercase tracking-wider text-orange-600">Support &amp; Clarity</span>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-zinc-950">Frequently Asked Questions</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('faq')}
+            className="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-950 text-xs font-bold transition-colors"
+          >
+            View All FAQs
+          </button>
+        </div>
+        <div className="grid md:grid-cols-2 gap-4">
+          {FAQ_ITEMS.slice(0, 4).map((faq) => (
+            <div key={faq.q} className="bg-zinc-50 border border-zinc-200 rounded-2xl p-5 space-y-1.5">
+              <h3 className="font-bold text-sm text-zinc-950">{faq.q}</h3>
+              <p className="text-xs text-zinc-600 leading-relaxed">{faq.a}</p>
+            </div>
+          ))}
         </div>
       </section>
     </div>
@@ -1504,7 +1744,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-bold text-zinc-700 mb-1.5">District *</label>
                 <select
@@ -1518,6 +1758,17 @@ export default function App() {
                     </option>
                   ))}
                 </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-zinc-700 mb-1.5">Area / Thana *</label>
+                <input
+                  type="text"
+                  required
+                  value={checkoutArea}
+                  onChange={(e) => setCheckoutArea(e.target.value)}
+                  placeholder="e.g., Uttara / Mirpur"
+                  className="w-full px-3.5 py-2.5 text-sm border border-zinc-300 rounded-xl focus:outline-none focus:border-orange-500"
+                />
               </div>
               <div>
                 <label className="block text-xs font-bold text-zinc-700 mb-1.5">Delivery Note (Optional)</label>
@@ -2143,19 +2394,38 @@ export default function App() {
         )}
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: adminUserEmail ? 'Live Orders' : 'Session Orders', value: (adminUserEmail ? liveAdminOrders.length : orders.length).toString() },
-          { label: 'Active SKUs', value: products.reduce((s, p) => s + p.variants.length, 0).toString() },
-          { label: 'Total Stock', value: `${products.reduce((s, p) => s + p.variants.reduce((x, v) => x + v.stock, 0), 0)} pcs` },
-          { label: 'Combo Rule', value: '2+ Bags = 10% Off' },
-        ].map((kpi) => (
-          <div key={kpi.label} className="bg-white border border-zinc-200 rounded-2xl p-4">
-            <p className="text-xs text-zinc-500">{kpi.label}</p>
-            <p className="text-xl font-extrabold text-zinc-950 mt-1">{kpi.value}</p>
+      {(() => {
+        const stats = computeAdminStats(liveAdminOrders);
+        const lowStockCount = products.reduce(
+          (acc, p) => acc + p.variants.filter((v) => v.stock <= 5).length,
+          0
+        );
+        const kpis = adminUserEmail
+          ? [
+              { label: 'Live Orders', value: stats.totalOrders.toString() },
+              { label: 'Total Sales (COD)', value: formatBDT(stats.totalRevenueBdt) },
+              { label: 'Pending / Active', value: stats.pendingOrders.toString() },
+              { label: 'Delivered / Cancelled', value: `${stats.deliveredOrders} / ${stats.cancelledOrders}` },
+              { label: 'Low Stock SKUs (≤5)', value: `${lowStockCount} SKUs` },
+            ]
+          : [
+              { label: 'Session Orders', value: orders.length.toString() },
+              { label: 'Active SKUs', value: products.reduce((s, p) => s + p.variants.length, 0).toString() },
+              { label: 'Total Stock', value: `${products.reduce((s, p) => s + p.variants.reduce((x, v) => x + v.stock, 0), 0)} pcs` },
+              { label: 'Low Stock SKUs (≤5)', value: `${lowStockCount} SKUs` },
+              { label: 'Combo Rule', value: '2+ Bags = 10% Off' },
+            ];
+        return (
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+            {kpis.map((kpi) => (
+              <div key={kpi.label} className="bg-white border border-zinc-200 rounded-2xl p-4">
+                <p className="text-xs text-zinc-500">{kpi.label}</p>
+                <p className="text-lg sm:text-xl font-extrabold text-zinc-950 mt-1">{kpi.value}</p>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        );
+      })()}
 
       {!adminUserEmail ? (
         <form onSubmit={handleAdminLogin} className="bg-white border border-zinc-200 rounded-2xl p-6 max-w-md space-y-4">
@@ -2194,7 +2464,7 @@ export default function App() {
         </form>
       ) : (
         <div className="space-y-4">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => setAdminTab('orders')}
@@ -2212,6 +2482,15 @@ export default function App() {
               }`}
             >
               Inventory &amp; Stock
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminTab('business')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold ${
+                adminTab === 'business' ? 'bg-zinc-950 text-white' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
+              }`}
+            >
+              Business &amp; Shipping
             </button>
           </div>
 
@@ -2240,6 +2519,14 @@ export default function App() {
                     <option value="delivered">Delivered</option>
                     <option value="cancelled">Cancelled</option>
                   </select>
+                  <button
+                    type="button"
+                    onClick={() => handleExportOrdersCsv(liveAdminOrders)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-950 hover:bg-orange-500 text-white text-xs font-bold transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Export CSV
+                  </button>
                 </div>
               </div>
 
@@ -2326,8 +2613,62 @@ export default function App() {
                 );
               })()}
             </div>
-          ) : (
-            <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4">
+          ) : adminTab === 'inventory' ? (
+            <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-5">
+              <form onSubmit={handleAdminCreateProduct} className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 space-y-3">
+                <h3 className="font-bold text-sm text-zinc-950 flex items-center gap-1.5">
+                  <Plus className="w-4 h-4 text-orange-500" />
+                  Add New Product &amp; Initial SKU
+                </h3>
+                <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                  <input
+                    type="text"
+                    required
+                    value={newProdName}
+                    onChange={(e) => setNewProdName(e.target.value)}
+                    placeholder="Product Name (e.g., Quilted Tote Bag)"
+                    className="px-3 py-2 border border-zinc-300 rounded-lg bg-white"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={newProdSku}
+                    onChange={(e) => setNewProdSku(e.target.value)}
+                    placeholder="SKU (e.g., TB-QT-BLK)"
+                    className="px-3 py-2 border border-zinc-300 rounded-lg bg-white font-mono"
+                  />
+                  <input
+                    type="text"
+                    value={newProdColor}
+                    onChange={(e) => setNewProdColor(e.target.value)}
+                    placeholder="Color / Variant Label"
+                    className="px-3 py-2 border border-zinc-300 rounded-lg bg-white"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    value={newProdPrice}
+                    onChange={(e) => setNewProdPrice(Number(e.target.value))}
+                    placeholder="Price (BDT)"
+                    className="px-3 py-2 border border-zinc-300 rounded-lg bg-white"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    value={newProdStock}
+                    onChange={(e) => setNewProdStock(Number(e.target.value))}
+                    placeholder="Initial Stock"
+                    className="px-3 py-2 border border-zinc-300 rounded-lg bg-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={creatingProduct}
+                    className="py-2 px-4 rounded-lg bg-zinc-950 hover:bg-orange-500 text-white font-bold disabled:opacity-50"
+                  >
+                    {creatingProduct ? 'Adding...' : 'Add Product'}
+                  </button>
+                </div>
+              </form>
               <h2 className="font-bold text-base text-zinc-950">Manage Bag Stock &amp; Pricing</h2>
               <div className="space-y-3">
                 {products.map((p) => (
@@ -2388,6 +2729,68 @@ export default function App() {
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          ) : (
+            <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-5">
+              <div>
+                <h2 className="font-bold text-base text-zinc-950">Delivery Charges &amp; Shipping Zones</h2>
+                <p className="text-xs text-zinc-500 mt-1">
+                  Updates live delivery fees in Supabase (requires migration 003 RLS policy).
+                </p>
+              </div>
+              <div className="grid sm:grid-cols-3 gap-4">
+                {(['inside_dhaka', 'dhaka_sub', 'outside_dhaka'] as const).map((zid) => {
+                  const edit = zoneEdits[zid];
+                  return (
+                    <div key={zid} className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 space-y-3 text-xs">
+                      <p className="font-bold text-zinc-950 uppercase tracking-wider">{zid.replace('_', ' ')}</p>
+                      <div>
+                        <label className="block text-[11px] text-zinc-500 mb-1">Fee (BDT)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={edit.feeBdt}
+                          onChange={(e) =>
+                            setZoneEdits((prev) => ({
+                              ...prev,
+                              [zid]: { ...prev[zid], feeBdt: Number(e.target.value) },
+                            }))
+                          }
+                          className="w-full px-3 py-2 border border-zinc-300 rounded-lg bg-white font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-zinc-500 mb-1">Estimated ETA</label>
+                        <input
+                          type="text"
+                          value={edit.eta}
+                          onChange={(e) =>
+                            setZoneEdits((prev) => ({
+                              ...prev,
+                              [zid]: { ...prev[zid], eta: e.target.value },
+                            }))
+                          }
+                          className="w-full px-3 py-2 border border-zinc-300 rounded-lg bg-white"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={savingZoneId === zid}
+                        onClick={() => handleAdminSaveZone(zid)}
+                        className="w-full py-2 rounded-lg bg-zinc-950 hover:bg-orange-500 text-white font-bold disabled:opacity-50"
+                      >
+                        {savingZoneId === zid ? 'Saving...' : 'Save Zone'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="border-t border-zinc-200 pt-4 space-y-2">
+                <h3 className="font-bold text-sm text-zinc-950">Bangladesh Courier Integrations (Readiness)</h3>
+                <p className="text-xs text-zinc-600">
+                  Architecture ready for Steadfast, Pathao, and RedX. Configure API keys in Vercel Environment Variables to activate live parcel booking.
+                </p>
               </div>
             </div>
           )}

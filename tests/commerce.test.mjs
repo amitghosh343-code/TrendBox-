@@ -212,3 +212,63 @@ test('api/order-notify: supports CallMeBot WhatsApp and Resend Email channels', 
   assert.ok(calledUrls.some((u) => u.includes('api.callmebot.com/whatsapp.php')));
   assert.ok(calledUrls.some((u) => u.includes('api.resend.com/emails')));
 });
+
+function loadAdminUtilsModule() {
+  const tsPath = path.join(rootDir, 'src', 'lib', 'adminUtils.ts');
+  let code = fs.readFileSync(tsPath, 'utf8');
+  code = code
+    .replace(/export\s+interface\s+\w+\s*\{[\s\S]*?\n\}\n/g, '')
+    .replace(/:\s*AdminOrderRow\[\]/g, '')
+    .replace(/:\s*AdminDashboardStats/g, '')
+    .replace(/:\s*unknown\b/g, '')
+    .replace(/:\s*string\b/g, '')
+    .replace(/export\s+function\s+/g, 'function ');
+
+  code += `\nmodule.exports = { computeAdminStats, buildOrdersCsv };`;
+  const sandbox = { module: { exports: {} } };
+  vm.runInNewContext(code, sandbox);
+  return sandbox.module.exports;
+}
+
+const { computeAdminStats, buildOrdersCsv } = loadAdminUtilsModule();
+
+test('computeAdminStats calculates revenue, pending, delivered, and cancelled counts accurately', () => {
+  const stats = computeAdminStats([
+    { id: '1', order_number: 'TB-1', customer_name: 'A', phone: '01711111111', shipping_zone_id: 'inside_dhaka', district: 'Dhaka', street_address: 'Uttara', subtotal_bdt: 650, shipping_bdt: 70, total_bdt: 720, order_status: 'pending_confirmation' },
+    { id: '2', order_number: 'TB-2', customer_name: 'B', phone: '01711111112', shipping_zone_id: 'inside_dhaka', district: 'Dhaka', street_address: 'Banani', subtotal_bdt: 1300, discount_bdt: 130, shipping_bdt: 70, total_bdt: 1240, order_status: 'delivered' },
+    { id: '3', order_number: 'TB-3', customer_name: 'C', phone: '01711111113', shipping_zone_id: 'outside_dhaka', district: 'Sylhet', street_address: 'Zindabazar', subtotal_bdt: 650, shipping_bdt: 130, total_bdt: 780, order_status: 'cancelled' },
+  ]);
+
+  assert.equal(stats.totalOrders, 3);
+  assert.equal(stats.totalRevenueBdt, 1960);
+  assert.equal(stats.pendingOrders, 1);
+  assert.equal(stats.deliveredOrders, 1);
+  assert.equal(stats.cancelledOrders, 1);
+});
+
+test('buildOrdersCsv formats CSV rows and neutralizes spreadsheet formula injection', () => {
+  const csv = buildOrdersCsv([
+    {
+      id: '1',
+      order_number: 'TB-2026-999',
+      created_at: '2026-12-14',
+      customer_name: '=CMD("calc")',
+      phone: '+8801711111111',
+      district: 'Dhaka',
+      street_address: 'House 10, "Block B"',
+      shipping_zone_id: 'inside_dhaka',
+      subtotal_bdt: 650,
+      discount_bdt: 0,
+      shipping_bdt: 70,
+      total_bdt: 720,
+      order_status: 'confirmed',
+    },
+  ]);
+
+  const lines = csv.split('\n');
+  assert.equal(lines.length, 2);
+  assert.ok(lines[0].startsWith('Order Number,Date,Customer Name'));
+  assert.ok(lines[1].includes("'=CMD"));
+  assert.ok(lines[1].includes("'+8801711111111"));
+  assert.ok(lines[1].includes('"House 10, ""Block B"""'));
+});
