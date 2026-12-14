@@ -953,90 +953,96 @@ export default function App() {
       : 0;
 
     return (
-      <article className="group bg-white border border-zinc-200 rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:border-zinc-900 hover:shadow-lg">
+      <article className="group bg-white border border-stone-200 rounded-3xl overflow-hidden flex flex-col transition-all duration-300 hover:border-zinc-950 hover:shadow-xl">
         <div
           onClick={() => openProduct(product, activeVar.id)}
-          className="relative aspect-square bg-zinc-50 overflow-hidden cursor-pointer"
+          className="relative aspect-[4/5] bg-stone-100 overflow-hidden cursor-pointer"
         >
           <img
             src={activeVar.image || product.image}
             alt={`${product.name} - ${activeVar.label}`}
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
-          <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+          <div className="absolute top-3.5 left-3.5 flex flex-wrap gap-1.5">
             {product.badge && (
-              <span className="bg-zinc-950 text-white text-[11px] font-semibold px-2.5 py-1 rounded-full tracking-wide">
+              <span className="bg-zinc-950/90 backdrop-blur-sm text-white text-[10px] font-bold uppercase tracking-wider px-3 py-1 rounded-full">
                 {product.badge}
               </span>
             )}
             {discountPct > 0 && (
-              <span className="bg-orange-500 text-white text-[11px] font-bold px-2.5 py-1 rounded-full">
-                -{discountPct}%
+              <span className="bg-orange-500 text-white text-[10px] font-extrabold px-2.5 py-1 rounded-full shadow-sm">
+                Save {discountPct}%
               </span>
             )}
           </div>
+          <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between bg-white/90 backdrop-blur-md px-3 py-2 rounded-2xl border border-stone-200/80 shadow-sm">
+            <span className="text-[11px] font-bold text-zinc-950">{activeVar.label}</span>
+            <span className="text-[11px] font-semibold text-emerald-700">
+              {activeVar.stock > 0 ? `${activeVar.stock} in stock` : 'Sold out'}
+            </span>
+          </div>
           {activeVar.stock === 0 && (
             <div className="absolute inset-0 bg-zinc-950/60 flex items-center justify-center">
-              <span className="bg-white text-zinc-950 text-xs font-bold px-3 py-1.5 rounded-full uppercase">
+              <span className="bg-white text-zinc-950 text-xs font-bold px-4 py-2 rounded-full uppercase tracking-wider">
                 Out of Stock
               </span>
             </div>
           )}
         </div>
 
-        <div className="p-4 flex flex-col flex-1">
-          <div className="flex items-center justify-between text-xs text-zinc-500 mb-1">
-            <span className="font-medium text-orange-600">{product.category}</span>
-            <span className="text-[11px] font-mono text-zinc-500">{activeVar.sku}</span>
+        <div className="p-5 flex flex-col flex-1">
+          <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-zinc-500 mb-1.5">
+            <span className="font-bold text-orange-600">{product.category}</span>
+            <span className="font-mono text-zinc-400">{activeVar.sku}</span>
           </div>
 
           <h3
             onClick={() => openProduct(product, activeVar.id)}
-            className="font-bold text-zinc-950 text-sm sm:text-base leading-snug mb-1 cursor-pointer hover:text-orange-600 transition-colors"
+            className="font-bold text-zinc-950 text-base sm:text-lg leading-snug mb-1.5 cursor-pointer group-hover:text-orange-600 transition-colors"
           >
             {product.name}
           </h3>
-          <p className="text-xs text-zinc-500 line-clamp-1 mb-2.5">
-            {activeVar.label} • {activeVar.stock > 0 ? `${activeVar.stock} pcs in stock` : 'Out of stock'}
-          </p>
+          <p className="text-xs text-zinc-500 line-clamp-1 mb-3.5">{product.shortTagline}</p>
 
           {/* Interactive Color Swatches */}
-          <div className="flex items-center gap-2 mb-3">
+          <div className="flex items-center gap-2 mb-4">
             {product.variants.map((v) => (
               <button
                 key={v.id}
                 type="button"
                 title={v.label}
                 onClick={() => setCardVariantMap((prev) => ({ ...prev, [product.id]: v.id }))}
-                className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                  activeVar.id === v.id ? 'border-orange-500 scale-110' : 'border-zinc-300'
+                className={`w-6 h-6 rounded-full border-2 transition-all ${
+                  activeVar.id === v.id ? 'border-orange-500 ring-2 ring-orange-500/30 scale-110' : 'border-stone-300 hover:scale-105'
                 }`}
                 style={{ backgroundColor: v.colorHex || '#18181b' }}
                 aria-label={`Select ${v.label}`}
               />
             ))}
-            <span className="text-[11px] text-zinc-500 ml-1 truncate">{activeVar.label}</span>
+            <span className="text-[11px] font-medium text-zinc-500 ml-1">
+              {product.variants.length} colors
+            </span>
           </div>
 
-          <div className="mt-auto pt-2 border-t border-zinc-100">
-            <div className="flex items-baseline gap-2 mb-3">
-              <span className="text-xl font-extrabold text-zinc-950">{formatBDT(activeVar.priceBdt)}</span>
+          <div className="mt-auto pt-3 border-t border-stone-100">
+            <div className="flex items-baseline gap-2 mb-3.5">
+              <span className="text-2xl font-extrabold text-zinc-950 tracking-tight">{formatBDT(activeVar.priceBdt)}</span>
               {product.compareAtBdt && (
                 <span className="text-xs text-zinc-400 line-through">{formatBDT(product.compareAtBdt)}</span>
               )}
-              <span className="ml-auto text-[11px] font-semibold text-emerald-600">
-                {totalStock} total in stock
+              <span className="ml-auto text-[11px] font-semibold text-zinc-500">
+                {totalStock} total pcs
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 disabled={activeVar.stock === 0}
                 onClick={() => addToCart(product, activeVar, 1, false)}
-                className="px-3 py-2.5 rounded-xl border border-zinc-900 text-zinc-950 text-xs font-semibold hover:bg-zinc-100 disabled:opacity-40 transition-colors"
+                className="px-3.5 py-2.5 rounded-full border border-zinc-950 text-zinc-950 text-xs font-bold hover:bg-zinc-950 hover:text-white disabled:opacity-40 transition-colors"
               >
                 {t.addToCart}
               </button>
@@ -1044,7 +1050,7 @@ export default function App() {
                 type="button"
                 disabled={activeVar.stock === 0}
                 onClick={() => addToCart(product, activeVar, 1, true)}
-                className="px-3 py-2.5 rounded-xl bg-orange-500 text-white text-xs font-bold hover:bg-orange-600 disabled:opacity-40 transition-colors"
+                className="px-3.5 py-2.5 rounded-full bg-orange-500 text-white text-xs font-bold hover:bg-orange-600 disabled:opacity-40 transition-colors shadow-sm"
               >
                 {t.buyNow}
               </button>
@@ -1059,17 +1065,21 @@ export default function App() {
   // PAGE VIEWS
   // ==========================================================================
   const renderHome = () => (
-    <div className="space-y-12 pb-12">
-      {/* Hero Banner */}
+    <div className="space-y-14 pb-16">
+      {/* Editorial Hero Banner */}
       <section className="relative bg-zinc-950 text-white overflow-hidden">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-16 grid lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-6 space-y-5 z-10">
-            <div className="inline-flex items-center gap-2 bg-orange-500/15 border border-orange-500/30 text-orange-400 text-xs font-semibold px-3 py-1.5 rounded-full">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{t.heroBadge}</span>
+        <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-orange-500/15 blur-3xl pointer-events-none" />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-20 grid lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6 space-y-6 z-10">
+            <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 text-orange-300 text-[11px] font-bold uppercase tracking-widest px-3.5 py-1.5 rounded-full">
+              <Sparkles className="w-3.5 h-3.5 text-orange-400" />
+              <span>Shop Smart. Live Trendy. • Bangladesh</span>
             </div>
-            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.1]">
-              {t.heroTitlePrefix} <span className="text-orange-500">{t.heroTitleHighlight}</span>
+            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.06]">
+              {t.heroTitlePrefix}{' '}
+              <span className="font-editorial italic font-semibold text-orange-400">
+                {t.heroTitleHighlight}
+              </span>
             </h1>
             <p className="text-zinc-300 text-sm sm:text-base max-w-lg leading-relaxed">
               {t.heroDesc}
@@ -1078,7 +1088,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => navigate('shop')}
-                className="inline-flex items-center gap-2 bg-orange-500 hover:bg-orange-600 text-white font-bold px-6 py-3.5 rounded-xl text-sm transition-colors shadow-lg shadow-orange-500/20"
+                className="inline-flex items-center gap-2 bg-orange-500 hover:bg-orange-600 text-white font-bold px-7 py-3.5 rounded-full text-sm transition-all shadow-lg shadow-orange-500/25"
               >
                 {t.shopCollection}
                 <ArrowRight className="w-4 h-4" />
@@ -1086,52 +1096,146 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => navigate('tracking')}
-                className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/15 text-white font-semibold px-5 py-3.5 rounded-xl text-sm border border-white/15 transition-colors"
+                className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white font-semibold px-6 py-3.5 rounded-full text-sm border border-white/20 transition-colors"
               >
                 {t.trackOrder}
               </button>
             </div>
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-xs text-zinc-400">
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-orange-500" /> Inside Dhaka ৳70
-              </span>
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-orange-500" /> Dhaka Sub-Area ৳100
-              </span>
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-orange-500" /> Outside Dhaka ৳130
-              </span>
+            <div className="grid grid-cols-3 gap-3 pt-4 border-t border-zinc-800/80 max-w-md text-xs">
+              <div>
+                <p className="text-zinc-400">Inside Dhaka</p>
+                <p className="font-extrabold text-white text-sm mt-0.5">৳70 • 24–48h</p>
+              </div>
+              <div>
+                <p className="text-zinc-400">Dhaka Sub-Area</p>
+                <p className="font-extrabold text-white text-sm mt-0.5">৳100 • 24–72h</p>
+              </div>
+              <div>
+                <p className="text-zinc-400">Outside Dhaka</p>
+                <p className="font-extrabold text-white text-sm mt-0.5">৳130 • 48–72h</p>
+              </div>
             </div>
           </div>
 
-          <div className="lg:col-span-6">
-            <div className="relative rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl max-w-md mx-auto">
+          <div className="lg:col-span-6 grid grid-cols-2 gap-4 items-end">
+            <div
+              onClick={() => products[0] && openProduct(products[0])}
+              className="group relative rounded-3xl overflow-hidden border border-zinc-800 shadow-2xl cursor-pointer aspect-[4/5]"
+            >
               <img
                 src={HERO_IMAGE}
-                alt="TREND BOX stylish ladies crossbody bag"
+                alt="Two-Tone Patchwork Crossbody Bag"
                 fetchPriority="high"
                 decoding="async"
-                className="w-full h-auto object-cover"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
               />
-              <div className="absolute bottom-3 left-3 right-3 bg-zinc-950/85 backdrop-blur-md border border-zinc-800 rounded-xl p-3 flex items-center justify-between">
-                <div>
-                  <p className="text-[11px] uppercase tracking-wider text-orange-400 font-bold">New Arrival</p>
-                  <p className="text-xs sm:text-sm font-semibold text-white">2 Bags for ৳1,170 (10% Off)</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('shop')}
-                  className="bg-white text-zinc-950 text-xs font-bold px-3 py-1.5 rounded-lg hover:bg-orange-500 hover:text-white transition-colors"
-                >
-                  Order Now
-                </button>
+              <div className="absolute inset-x-3 bottom-3 bg-zinc-950/85 backdrop-blur-md border border-zinc-800 rounded-2xl p-3">
+                <p className="text-[10px] uppercase tracking-wider text-orange-400 font-bold">Best Seller</p>
+                <p className="text-xs font-bold text-white truncate">Patchwork Crossbody</p>
+                <p className="text-xs font-extrabold text-orange-400 mt-0.5">৳650</p>
+              </div>
+            </div>
+
+            <div
+              onClick={() => products[1] && openProduct(products[1])}
+              className="group relative rounded-3xl overflow-hidden border border-zinc-800 shadow-2xl cursor-pointer aspect-[4/5] translate-y-4 sm:translate-y-6"
+            >
+              <img
+                src="/images/bag_fb_khaki.jpg"
+                alt="Mini Saddle Crossbody Bag"
+                decoding="async"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+              <div className="absolute inset-x-3 bottom-3 bg-zinc-950/85 backdrop-blur-md border border-zinc-800 rounded-2xl p-3">
+                <p className="text-[10px] uppercase tracking-wider text-orange-400 font-bold">New Arrival</p>
+                <p className="text-xs font-bold text-white truncate">Mini Saddle + Charm</p>
+                <p className="text-xs font-extrabold text-orange-400 mt-0.5">৳650 • 2+ = 10% Off</p>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Trust Bar */}
+      {/* Featured Collections */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+        <div className="flex items-end justify-between mb-6">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-widest text-orange-600">Curated Edit</span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-zinc-950 mt-0.5">Shop by Collection</h2>
+          </div>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-5">
+          {[
+            {
+              title: 'Crossbody & Top-Handle',
+              subtitle: 'Structured two-tone patchwork bags for daily wear & office',
+              image: '/images/bag_pw_blue.jpg',
+              count: '4 Colors • ৳650',
+              cat: 'Crossbody & Top-Handle' as Category,
+            },
+            {
+              title: 'Mini Saddle Bags',
+              subtitle: 'Compact magnetic-flap saddle bags with detachable fur charm',
+              image: '/images/bag_fb_khaki_alt.jpg',
+              count: '4 Colors • ৳650',
+              cat: 'Mini Saddle Bags' as Category,
+            },
+          ].map((col) => (
+            <button
+              key={col.title}
+              type="button"
+              onClick={() => {
+                setActiveCategory(col.cat);
+                navigate('shop');
+              }}
+              className="group relative rounded-3xl overflow-hidden bg-stone-100 border border-stone-200 text-left h-56 sm:h-64 flex items-end p-6 hover:border-zinc-950 transition-all"
+            >
+              <img
+                src={col.image}
+                alt={col.title}
+                loading="lazy"
+                className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-zinc-950/85 via-zinc-950/35 to-transparent" />
+              <div className="relative z-10 text-white space-y-1">
+                <span className="inline-block text-[10px] font-bold uppercase tracking-widest bg-orange-500 text-white px-2.5 py-0.5 rounded-full">
+                  {col.count}
+                </span>
+                <h3 className="text-xl font-extrabold">{col.title}</h3>
+                <p className="text-xs text-zinc-200 max-w-sm">{col.subtitle}</p>
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Best-Selling & New Arrivals */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-widest text-orange-600">{t.featuredEyebrow}</span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-zinc-950 mt-0.5">{t.featuredTitle}</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveCategory('All');
+              navigate('shop');
+            }}
+            className="px-5 py-2.5 rounded-full bg-zinc-950 hover:bg-orange-500 text-white text-xs font-bold transition-colors"
+          >
+            {t.viewShop}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {products.map((product) => (
+            <ProductCard key={product.id} product={product} />
+          ))}
+        </div>
+      </section>
+
+      {/* Trust & Service Bar */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {[
@@ -1142,7 +1246,7 @@ export default function App() {
           ].map((item) => (
             <div
               key={item.title}
-              className="bg-zinc-50 border border-zinc-200 rounded-2xl p-4 flex items-start gap-3"
+              className="bg-stone-50 border border-stone-200 rounded-2xl p-4 sm:p-5 flex items-start gap-3"
             >
               <div className="p-2.5 rounded-xl bg-zinc-950 text-orange-500 shrink-0">
                 <item.icon className="w-5 h-5" />
@@ -1152,29 +1256,6 @@ export default function App() {
                 <p className="text-[11px] sm:text-xs text-zinc-500 mt-0.5">{item.desc}</p>
               </div>
             </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Featured Products */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-orange-600">{t.featuredEyebrow}</span>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-zinc-950">{t.featuredTitle}</h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('shop')}
-            className="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-950 text-xs font-bold transition-colors"
-          >
-            {t.viewShop}
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 max-w-4xl">
-          {products.map((product) => (
-            <ProductCard key={product.id} product={product} />
           ))}
         </div>
       </section>
@@ -2937,8 +3018,30 @@ export default function App() {
         {page === 'admin' && renderAdmin()}
       </main>
 
+      {/* Mobile Sticky Bottom Navigation */}
+      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200 px-3 py-2 grid grid-cols-4 gap-1">
+        {[
+          { id: 'home' as PageRoute, label: 'Home', icon: Sparkles },
+          { id: 'shop' as PageRoute, label: 'Shop', icon: ShoppingBag },
+          { id: 'cart' as PageRoute, label: `Cart (${cartCount})`, icon: CreditCard },
+          { id: 'tracking' as PageRoute, label: 'Track', icon: Truck },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => navigate(item.id)}
+            className={`flex flex-col items-center justify-center py-1 rounded-xl text-[11px] font-bold transition-colors ${
+              page === item.id ? 'text-orange-600 bg-orange-50' : 'text-zinc-600'
+            }`}
+          >
+            <item.icon className="w-4 h-4 mb-0.5" />
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
+
       {/* Footer */}
-      <footer className="bg-zinc-950 text-zinc-300 border-t border-zinc-800 mt-12">
+      <footer className="bg-zinc-950 text-zinc-300 border-t border-zinc-800 mt-12 pb-16 sm:pb-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
           <div className="space-y-3">
             <div className="text-lg font-black text-white">
