@@ -25,6 +25,7 @@ import {
   Tag,
   HelpCircle,
   Download,
+  Printer,
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import {
@@ -110,6 +111,18 @@ function parseRouteFromPath(pathname: string): { page: PageRoute; productSlug?: 
   return { page: entry ? entry[0] : 'home' };
 }
 
+function loadSavedOrders(): OrderRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem('trendbox_orders_v1');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function loadSavedCart(): CartItem[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -139,7 +152,8 @@ export default function App() {
 
   // Cart & Orders state (persisted in localStorage)
   const [cart, setCart] = useState<CartItem[]>(loadSavedCart);
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [orders, setOrders] = useState<OrderRecord[]>(loadSavedOrders);
+  const [cartDrawerOpen, setCartDrawerOpen] = useState<boolean>(false);
   const [latestOrder, setLatestOrder] = useState<OrderRecord | null>(null);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState<boolean>(false);
   const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
@@ -207,6 +221,15 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [cart]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('trendbox_orders_v1', JSON.stringify(orders.slice(0, 10)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [orders]);
 
   useEffect(() => {
     if (initialRoute.productSlug) {
@@ -406,6 +429,62 @@ export default function App() {
     showToast(`Updated ${variant.sku} (${nextStock} pcs • ৳${nextPrice})`);
   };
 
+  const handlePrintOrderSlip = (o: any) => {
+    if (typeof window === 'undefined') return;
+    const esc = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const itemsHtml = Array.isArray(o.order_items)
+      ? o.order_items
+          .map(
+            (it: any) =>
+              `<tr><td>${esc(it.product_name)} (${esc(it.variant_label)})</td><td style="text-align:center">${Number(it.quantity) || 1}</td><td style="text-align:right">৳${(Number(it.unit_price_bdt) || 0) * (Number(it.quantity) || 1)}</td></tr>`
+          )
+          .join('')
+      : '';
+    const html = `<!doctype html><html><head><title>Packing Slip ${esc(o.order_number)}</title>
+      <style>
+        body{font-family:system-ui,sans-serif;padding:16px;max-width:380px;margin:0 auto;color:#111}
+        .box{border:2px solid #111;padding:14px;border-radius:8px}
+        h1{margin:0;font-size:18px;letter-spacing:1px}
+        .muted{color:#555;font-size:12px}
+        table{width:100%;border-collapse:collapse;margin:10px 0;font-size:12px}
+        th,td{border-bottom:1px solid #ddd;padding:6px 4px;text-align:left}
+        .total{font-size:16px;font-weight:800;text-align:right;margin-top:8px}
+        @media print{button{display:none}}
+      </style></head><body>
+      <div class="box">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h1>TREND BOX</h1>
+          <span style="font-family:monospace;font-weight:700;font-size:13px">${esc(o.order_number)}</span>
+        </div>
+        <div class="muted">Uttara, Dhaka-1230 • +880 1616-396889</div>
+        <hr style="border:none;border-top:1px dashed #999;margin:10px 0"/>
+        <div style="font-size:13px;line-height:1.5">
+          <strong>Customer:</strong> ${esc(o.customer_name)}<br/>
+          <strong>Phone:</strong> ${esc(o.phone)}<br/>
+          <strong>Address:</strong> ${esc(o.street_address)}, ${esc(o.district)}<br/>
+          <strong>Zone:</strong> ${esc(o.shipping_zone_id)}
+        </div>
+        <table><thead><tr><th>Item</th><th style="text-align:center">Qty</th><th style="text-align:right">Price</th></tr></thead><tbody>${itemsHtml}</tbody></table>
+        <div class="muted" style="text-align:right">Discount: -৳${Number(o.discount_bdt) || 0} • Shipping: ৳${Number(o.shipping_bdt) || 0}</div>
+        <div class="total">COD TOTAL: ৳${Number(o.total_bdt) || 0}</div>
+        <button onclick="window.print()" style="margin-top:12px;width:100%;padding:8px;background:#111;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer">Print Label</button>
+      </div></body></html>`;
+    const w = window.open('', '_blank', 'width=440,height=620');
+    if (w) {
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+      w.focus();
+    } else {
+      showToast('Please allow popups to print packing slip.');
+    }
+  };
+
   const handleExportOrdersCsv = (rows: any[]) => {
     const csv = buildOrdersCsv(rows);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -589,8 +668,10 @@ export default function App() {
       price: variant.priceBdt,
     });
     if (goToCheckout) {
+      setCartDrawerOpen(false);
       navigate('checkout');
     } else {
+      setCartDrawerOpen(true);
       showToast(`Added ${product.name} (${variant.label})`);
     }
   };
@@ -1576,6 +1657,12 @@ export default function App() {
                   </li>
                 ))}
               </ul>
+              <div className="pt-2 border-t border-zinc-200 space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-700">Everyday Carry Fit</p>
+                <p className="text-xs text-zinc-600">
+                  Comfortable daily space for a smartphone, compact wallet, keys, sunglasses, and lip balm/power bank with an adjustable strap.
+                </p>
+              </div>
               <div className="pt-2 border-t border-zinc-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-zinc-600">
                 <div className="flex items-center gap-1.5">
                   <Truck className="w-4 h-4 text-zinc-900 shrink-0" /> Dhaka City: ৳70
@@ -1830,7 +1917,15 @@ export default function App() {
                 <label className="block text-xs font-bold text-zinc-700 mb-1.5">District *</label>
                 <select
                   value={checkoutDistrict}
-                  onChange={(e) => setCheckoutDistrict(e.target.value)}
+                  onChange={(e) => {
+                    const nextDist = e.target.value;
+                    setCheckoutDistrict(nextDist);
+                    if (nextDist === 'Dhaka') {
+                      setCheckoutZone('inside_dhaka');
+                    } else if (checkoutZone === 'inside_dhaka') {
+                      setCheckoutZone('outside_dhaka');
+                    }
+                  }}
                   className="w-full px-3.5 py-2.5 text-sm border border-zinc-300 rounded-xl bg-white focus:outline-none focus:border-orange-500"
                 >
                   {BD_DISTRICTS.map((d) => (
@@ -2071,6 +2166,27 @@ export default function App() {
             {isTrackingLoading ? 'Checking...' : 'Check Status'}
           </button>
         </form>
+
+        {orders.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-zinc-500 font-semibold">Recent on this device:</span>
+            {orders.slice(0, 4).map((ro) => (
+              <button
+                key={ro.orderNumber}
+                type="button"
+                onClick={() => {
+                  setTrackOrderInput(ro.orderNumber);
+                  setTrackPhoneInput(ro.phone);
+                  setTrackedOrder(ro);
+                  setTrackError('');
+                }}
+                className="px-3 py-1 rounded-full bg-zinc-100 hover:bg-orange-500 hover:text-white font-mono font-bold text-zinc-800 transition-colors"
+              >
+                {ro.orderNumber}
+              </button>
+            ))}
+          </div>
+        )}
 
         {trackError && (
           <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl p-4">{trackError}</div>
@@ -2646,7 +2762,7 @@ export default function App() {
                               {waPhone && (
                                 <a
                                   href={`https://wa.me/${waPhone}?text=${encodeURIComponent(
-                                    `Hello ${o.customer_name}, your TREND BOX order ${o.order_number} (৳${o.total_bdt} COD) is being processed!`
+                                    `Hello ${o.customer_name}, update from TREND BOX: your order ${o.order_number} (৳${o.total_bdt} COD) is now "${mapDbStatusToLabel(o.order_status)}". Thank you for shopping with us!`
                                   )}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
@@ -2656,6 +2772,14 @@ export default function App() {
                                   WhatsApp
                                 </a>
                               )}
+                              <button
+                                type="button"
+                                onClick={() => handlePrintOrderSlip(o)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-800 border border-zinc-300 text-[11px] font-bold hover:bg-zinc-950 hover:text-white transition-colors"
+                              >
+                                <Printer className="w-3 h-3" />
+                                Print Slip
+                              </button>
                             </div>
                             <select
                               value={o.order_status}
@@ -3122,6 +3246,131 @@ export default function App() {
           © 2026 TREND BOX Bangladesh. All rights reserved.
         </div>
       </footer>
+
+      {/* Slide-Over Cart Drawer */}
+      {cartDrawerOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div
+            className="fixed inset-0 bg-zinc-950/50 backdrop-blur-xs"
+            onClick={() => setCartDrawerOpen(false)}
+          />
+          <aside className="relative z-10 w-full max-w-md bg-white h-full shadow-2xl flex flex-col">
+            <div className="p-4 sm:p-5 border-b border-zinc-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShoppingBag className="w-5 h-5 text-orange-500" />
+                <h2 className="font-extrabold text-base text-zinc-950">Your Bag ({cartCount})</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCartDrawerOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-500"
+                aria-label="Close cart drawer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {cartCount === 1 && (
+              <div className="mx-4 mt-3 bg-orange-50 border border-orange-200 rounded-xl px-3.5 py-2 text-xs text-orange-900 font-medium">
+                Add <strong>1 more bag</strong> to unlock your automatic <strong>10% combo discount</strong>!
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+              {cart.length === 0 ? (
+                <p className="text-sm text-zinc-500 text-center py-10">Your shopping bag is empty.</p>
+              ) : (
+                cart.map((item) => (
+                  <div key={`${item.productId}-${item.variantId}`} className="flex gap-3 border border-zinc-200 rounded-xl p-3">
+                    <img
+                      src={item.image}
+                      alt={item.name}
+                      className="w-16 h-16 rounded-lg object-cover bg-zinc-100 shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-zinc-950 truncate">{item.name}</p>
+                      <p className="text-[11px] text-zinc-500">{item.variantLabel} • {formatBDT(item.priceBdt)}</p>
+                      <div className="flex items-center gap-2 mt-2">
+                        <div className="inline-flex items-center border border-zinc-300 rounded-lg">
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(item.productId, item.variantId, -1)}
+                            className="p-1 hover:bg-zinc-100"
+                            aria-label="Decrease quantity"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="px-2 text-xs font-bold">{item.quantity}</span>
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(item.productId, item.variantId, 1)}
+                            className="p-1 hover:bg-zinc-100"
+                            aria-label="Increase quantity"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(item.productId, item.variantId)}
+                          className="ml-auto text-zinc-400 hover:text-red-600 p-1"
+                          aria-label="Remove item"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {cart.length > 0 && (
+              <div className="p-4 sm:p-5 border-t border-zinc-200 bg-zinc-50 space-y-3">
+                <div className="space-y-1 text-xs">
+                  <div className="flex justify-between text-zinc-600">
+                    <span>Subtotal</span>
+                    <span className="font-bold text-zinc-950">{formatBDT(cartSubtotal)}</span>
+                  </div>
+                  {hasComboDiscount && (
+                    <div className="flex justify-between text-emerald-600 font-bold">
+                      <span>10% Combo Discount</span>
+                      <span>-{formatBDT(comboDiscountBdt)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-sm font-extrabold text-zinc-950 pt-1">
+                    <span>Estimated Total (with {DELIVERY_ZONES[checkoutZone].label})</span>
+                    <span>{formatBDT(orderTotal)}</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCartDrawerOpen(false);
+                      navigate('cart');
+                    }}
+                    className="py-2.5 rounded-xl border border-zinc-950 text-zinc-950 text-xs font-bold hover:bg-zinc-100"
+                  >
+                    View Bag
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCartDrawerOpen(false);
+                      trackEvent('begin_checkout', { value: orderTotal, currency: 'BDT', items_count: cartCount });
+                      navigate('checkout');
+                    }}
+                    className="py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-md"
+                  >
+                    Checkout Now
+                  </button>
+                </div>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
 
       {/* Toast Notification */}
       {toastMsg && (
