@@ -143,6 +143,8 @@ export default function App() {
   const [selectedVariantId, setSelectedVariantId] = useState<string>(REAL_PRODUCTS[0].variants[0].id);
   const [detailQty, setDetailQty] = useState<number>(1);
   const [cardVariantMap, setCardVariantMap] = useState<Record<string, string>>({});
+  const [activeLookIdx, setActiveLookIdx] = useState<number>(0);
+  const [lookAltAngle, setLookAltAngle] = useState<boolean>(false);
 
   // Catalog & Search state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -1351,6 +1353,223 @@ export default function App() {
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Interactive "Try the Look" 3D Style Studio */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2">
+        {(() => {
+          const findBySku = (sku: string) => {
+            for (const p of products) {
+              const v = p.variants.find((vr) => vr.sku === sku);
+              if (v) return { product: p, variant: v };
+            }
+            return { product: products[0], variant: products[0]?.variants[0] };
+          };
+
+          const looks = [
+            {
+              id: 'everyday-neutrals',
+              tag: 'Look 01 • Everyday Neutrals',
+              title: 'Warm Coffee & Cream',
+              note: 'Pairs effortlessly with beige coats, kurtis, and casual office fits.',
+              sku: 'TB-BAG-PW-BRN',
+              pairSku: 'TB-BAG-FB-KHK',
+              primaryImg: '/images/bag_pw_brown.jpg',
+              altImg: '/images/bag_pw_brown_alt.jpg',
+            },
+            {
+              id: 'weekend-pastel',
+              tag: 'Look 02 • Weekend Denim',
+              title: 'Sky Blue & Felt',
+              note: 'Fresh two-tone contrast for denim, white tops, and daytime outings.',
+              sku: 'TB-BAG-PW-BLU',
+              pairSku: 'TB-BAG-FB-WHT',
+              primaryImg: '/images/bag_pw_blue.jpg',
+              altImg: '',
+            },
+            {
+              id: 'chic-evening',
+              tag: 'Look 03 • Chic Minimal',
+              title: 'Khaki Saddle + Charm',
+              note: 'Compact silhouette with detachable fur charm for dinners & cafes.',
+              sku: 'TB-BAG-FB-KHK',
+              pairSku: 'TB-BAG-PW-BRN',
+              primaryImg: '/images/bag_fb_khaki.jpg',
+              altImg: '/images/bag_fb_khaki_alt.jpg',
+            },
+            {
+              id: 'monochrome-pro',
+              tag: 'Look 04 • Monochrome Edit',
+              title: 'Classic Black Structured',
+              note: 'Sharp everyday essential that matches every formal or casual outfit.',
+              sku: 'TB-BAG-PW-BLK',
+              pairSku: 'TB-BAG-FB-BLK',
+              primaryImg: '/images/bag_pw_black.jpg',
+              altImg: '',
+            },
+          ];
+
+          const currentLook = looks[activeLookIdx] || looks[0];
+          const mainItem = findBySku(currentLook.sku);
+          const pairItem = findBySku(currentLook.pairSku);
+          const activeImg = lookAltAngle && currentLook.altImg ? currentLook.altImg : currentLook.primaryImg;
+          const comboTotal = Math.round(((mainItem.variant?.priceBdt || 650) + (pairItem.variant?.priceBdt || 650)) * 0.9);
+
+          return (
+            <div className="bg-stone-50 border border-stone-200 rounded-[2rem] p-5 sm:p-8 lg:p-10 space-y-6 shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-widest text-orange-600">
+                    Interactive Style Studio
+                  </span>
+                  <h2 className="text-2xl sm:text-3xl font-extrabold text-zinc-950 mt-0.5">
+                    Try the Look<span className="text-orange-500">.</span>
+                  </h2>
+                </div>
+                <p className="text-xs text-zinc-500 max-w-sm">
+                  Tap any curated style card to inspect the bag, switch angles, or add the full 2-bag combo with 10% off.
+                </p>
+              </div>
+
+              <div className="grid lg:grid-cols-12 gap-6 items-center">
+                {/* Interactive Perspective Carousel Stage */}
+                <div className="lg:col-span-7 space-y-4">
+                  <div className="grid grid-cols-4 gap-2.5 sm:gap-3 items-center py-2">
+                    {looks.map((look, idx) => {
+                      const isActive = idx === activeLookIdx;
+                      return (
+                        <button
+                          key={look.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveLookIdx(idx);
+                            setLookAltAngle(false);
+                          }}
+                          className={`group relative rounded-2xl overflow-hidden text-left transition-all duration-300 ${
+                            isActive
+                              ? 'aspect-[3/4] ring-2 ring-zinc-950 shadow-2xl scale-[1.04] z-10 bg-white'
+                              : 'aspect-[3/4] opacity-70 scale-95 hover:opacity-95 hover:scale-100 border border-stone-200 bg-white'
+                          }`}
+                        >
+                          <img
+                            src={isActive ? activeImg : look.primaryImg}
+                            alt={look.title}
+                            loading="lazy"
+                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-zinc-950/80 via-transparent to-transparent" />
+                          <div className="absolute bottom-2 inset-x-2 text-white">
+                            <p className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-orange-300 truncate">
+                              0{idx + 1}
+                            </p>
+                            <p className="text-[10px] sm:text-xs font-bold leading-tight truncate">{look.title}</p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Active Focus Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-stone-200 rounded-2xl px-4 py-3">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600">{currentLook.tag}</p>
+                      <p className="text-xs text-zinc-600 mt-0.5">{currentLook.note}</p>
+                    </div>
+                    {currentLook.altImg && (
+                      <button
+                        type="button"
+                        onClick={() => setLookAltAngle((prev) => !prev)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-zinc-950 hover:bg-orange-500 text-white text-xs font-bold transition-colors shrink-0"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{lookAltAngle ? 'Front View' : 'Alternate Angle'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Panel: In This Look */}
+                <div className="lg:col-span-5 bg-white border border-stone-200 rounded-3xl p-5 sm:p-6 shadow-md space-y-4">
+                  <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+                    <h3 className="text-sm font-extrabold uppercase tracking-wider text-zinc-950">In This Look</h3>
+                    <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
+                      In Stock
+                    </span>
+                  </div>
+
+                  {/* Primary Look Item */}
+                  {mainItem.product && mainItem.variant && (
+                    <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-stone-50 border border-stone-200">
+                      <img
+                        src={activeImg}
+                        alt={mainItem.product.name}
+                        onClick={() => openProduct(mainItem.product, mainItem.variant.id)}
+                        className="w-16 h-16 rounded-xl object-cover cursor-pointer shrink-0"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p
+                          onClick={() => openProduct(mainItem.product, mainItem.variant.id)}
+                          className="text-xs font-bold text-zinc-950 truncate cursor-pointer hover:text-orange-600"
+                        >
+                          {mainItem.product.name}
+                        </p>
+                        <p className="text-[11px] text-zinc-500">
+                          {mainItem.variant.label} • {mainItem.variant.stock} pcs
+                        </p>
+                        <p className="text-sm font-extrabold text-zinc-950 mt-0.5">
+                          {formatBDT(mainItem.variant.priceBdt)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={mainItem.variant.stock === 0}
+                        onClick={() => addToCart(mainItem.product, mainItem.variant, 1, false)}
+                        className="px-3.5 py-2 rounded-full bg-zinc-950 hover:bg-orange-500 text-white text-xs font-bold transition-colors shrink-0 disabled:opacity-40"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Smart Combo Pair */}
+                  {pairItem.product && pairItem.variant && mainItem.product && mainItem.variant && (
+                    <div className="p-4 rounded-2xl bg-zinc-950 text-white space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-orange-400">
+                          Complete 2-Bag Combo • 10% Off
+                        </span>
+                        <span className="text-xs font-extrabold text-orange-400">{formatBDT(comboTotal)}</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={pairItem.variant.image || pairItem.product.image}
+                          alt={pairItem.product.name}
+                          className="w-11 h-11 rounded-lg object-cover shrink-0 border border-zinc-800"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-bold truncate">+ {pairItem.product.name}</p>
+                          <p className="text-[11px] text-zinc-400">{pairItem.variant.label} • Save ৳130</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={mainItem.variant.stock === 0 || pairItem.variant.stock === 0}
+                        onClick={() => {
+                          addToCart(mainItem.product, mainItem.variant, 1, false);
+                          addToCart(pairItem.product, pairItem.variant, 1, false);
+                          showToast('Added 2-Bag Combo (10% Off Applied!)');
+                        }}
+                        className="w-full py-2.5 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition-colors disabled:opacity-40"
+                      >
+                        Add Both Bags ({formatBDT(comboTotal)})
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </section>
 
       {/* Featured Collections */}
