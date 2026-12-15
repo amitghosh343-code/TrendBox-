@@ -34,6 +34,7 @@ function loadCommerceModule() {
 
 const commerce = loadCommerceModule();
 const { default: orderNotifyHandler } = await import(path.join(rootDir, 'api', 'order-notify.js'));
+const { default: steadfastHandler } = await import(path.join(rootDir, 'api', 'steadfast-book.js'));
 
 function createMockRes() {
   const state = { statusCode: 200, body: null };
@@ -285,4 +286,93 @@ test('buildOrdersCsv formats CSV rows and neutralizes spreadsheet formula inject
   assert.ok(lines[1].includes("'=CMD"));
   assert.ok(lines[1].includes("'+8801711111111"));
   assert.ok(lines[1].includes('"House 10, ""Block B"""'));
+});
+
+test('api/steadfast-book: rejects non-POST methods with 405', async () => {
+  const res = createMockRes();
+  await steadfastHandler({ method: 'GET' }, res);
+  assert.equal(res.state.statusCode, 405);
+});
+
+test('api/steadfast-book: returns 503 when Steadfast credentials are missing', async () => {
+  delete process.env.STEADFAST_API_KEY;
+  delete process.env.STEADFAST_SECRET_KEY;
+  const res = createMockRes();
+  await steadfastHandler({ method: 'POST', headers: {}, body: {} }, res);
+  assert.equal(res.state.statusCode, 503);
+});
+
+test('api/steadfast-book: rejects unauthenticated callers with 401', async () => {
+  process.env.STEADFAST_API_KEY = 'sf-key';
+  process.env.STEADFAST_SECRET_KEY = 'sf-secret';
+  const res = createMockRes();
+  await steadfastHandler({ method: 'POST', headers: {}, body: {} }, res);
+  delete process.env.STEADFAST_API_KEY;
+  delete process.env.STEADFAST_SECRET_KEY;
+  assert.equal(res.state.statusCode, 401);
+});
+
+test('api/steadfast-book: verifies admin JWT and creates Steadfast consignment', async () => {
+  process.env.STEADFAST_API_KEY = 'sf-key';
+  process.env.STEADFAST_SECRET_KEY = 'sf-secret';
+  process.env.VITE_SUPABASE_URL = 'https://example.supabase.co';
+  process.env.VITE_SUPABASE_ANON_KEY = 'anon-key';
+
+  const origFetch = globalThis.fetch;
+  let sfPayload = null;
+  globalThis.fetch = async (url, opts) => {
+    const u = String(url);
+    if (u.includes('/auth/v1/user')) {
+      return { ok: true, status: 200, json: async () => ({ id: 'admin-uuid-1' }) };
+    }
+    if (u.includes('/rest/v1/admin_users')) {
+      return { ok: true, status: 200, json: async () => [{ user_id: 'admin-uuid-1' }] };
+    }
+    if (u.includes('portal.packzy.com/api/v1/create_order')) {
+      sfPayload = JSON.parse(opts.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: 200,
+          consignment: {
+            consignment_id: 987654,
+            invoice: 'TB-202612-001',
+            tracking_code: 'SFTRACK99',
+            status: 'in_review',
+          },
+        }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const res = createMockRes();
+  await steadfastHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer valid-admin-jwt' },
+      body: {
+        orderNumber: 'TB-202612-001',
+        customerName: 'Nusrat Jahan',
+        phone: '+8801712345678',
+        address: 'House 12, Uttara, Dhaka',
+        totalBdt: 1240,
+      },
+    },
+    res
+  );
+
+  globalThis.fetch = origFetch;
+  delete process.env.STEADFAST_API_KEY;
+  delete process.env.STEADFAST_SECRET_KEY;
+  delete process.env.VITE_SUPABASE_URL;
+  delete process.env.VITE_SUPABASE_ANON_KEY;
+
+  assert.equal(res.state.statusCode, 200);
+  assert.equal(res.state.body.ok, true);
+  assert.equal(res.state.body.tracking_code, 'SFTRACK99');
+  assert.equal(res.state.body.consignment_id, '987654');
+  assert.equal(sfPayload.recipient_phone, '01712345678');
+  assert.equal(sfPayload.cod_amount, 1240);
 });

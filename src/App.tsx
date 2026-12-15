@@ -203,6 +203,9 @@ export default function App() {
     outside_dhaka: { feeBdt: 130, eta: '48–72 Hours' },
   });
   const [savingZoneId, setSavingZoneId] = useState<string | null>(null);
+  const [bookingOrderId, setBookingOrderId] = useState<string | null>(null);
+  const [steadfastBalance, setSteadfastBalance] = useState<string | null>(null);
+  const [checkingBalance, setCheckingBalance] = useState<boolean>(false);
   const [adminOrderSearch, setAdminOrderSearch] = useState<string>('');
   const [adminStatusFilter, setAdminStatusFilter] = useState<string>('all');
   const [inventoryEdits, setInventoryEdits] = useState<Record<string, { stock: number; priceBdt: number }>>({});
@@ -328,10 +331,18 @@ export default function App() {
     }
     setAdminLoading(true);
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('orders')
-        .select('*, order_items(*)')
+        .select('*, order_items(*), courier_shipments(*)')
         .order('created_at', { ascending: false });
+      if (error && /courier_shipments/i.test(error.message || '')) {
+        const retry = await supabase
+          .from('orders')
+          .select('*, order_items(*)')
+          .order('created_at', { ascending: false });
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) {
         setAdminAuthError(error.message);
       } else if (data) {
@@ -393,6 +404,111 @@ export default function App() {
         prev.map((o) => (o.id === orderId ? { ...o, order_status: nextStatus } : o))
       );
       showToast('Order status updated');
+    }
+  };
+
+  const handleAdminBookSteadfast = async (o: any) => {
+    if (!supabase) return;
+    setBookingOrderId(o.id);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      if (!token) {
+        showToast('Please sign in again to book on Steadfast.');
+        return;
+      }
+
+      const res = await fetch('/api/steadfast-book', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          orderNumber: o.order_number,
+          customerName: o.customer_name,
+          phone: o.phone,
+          address: `${o.street_address}, ${o.district}`,
+          totalBdt: o.total_bdt,
+          note: o.delivery_note || '',
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.ok) {
+        showToast(result.error || 'Steadfast booking failed.');
+        return;
+      }
+
+      // Persist shipment record & update order status to in_transit
+      await supabase.from('courier_shipments').upsert(
+        {
+          order_id: o.id,
+          provider: 'steadfast',
+          consignment_id: result.consignment_id,
+          tracking_code: result.tracking_code,
+          status: result.status || 'in_review',
+          raw_response: result,
+        },
+        { onConflict: 'order_id' }
+      );
+      await supabase.from('orders').update({ order_status: 'in_transit' }).eq('id', o.id);
+
+      setLiveAdminOrders((prev) =>
+        prev.map((row) =>
+          row.id === o.id
+            ? {
+                ...row,
+                order_status: 'in_transit',
+                courier_shipments: [
+                  {
+                    provider: 'steadfast',
+                    consignment_id: result.consignment_id,
+                    tracking_code: result.tracking_code,
+                    status: result.status || 'in_review',
+                  },
+                ],
+              }
+            : row
+        )
+      );
+      showToast(`Steadfast booked! Tracking: ${result.tracking_code}`);
+    } catch (err: any) {
+      showToast(err?.message || 'Network error booking Steadfast.');
+    } finally {
+      setBookingOrderId(null);
+    }
+  };
+
+  const handleCheckSteadfastBalance = async () => {
+    if (!supabase) return;
+    setCheckingBalance(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      if (!token) {
+        showToast('Please sign in first.');
+        return;
+      }
+      const res = await fetch('/api/steadfast-book', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'balance' }),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.ok) {
+        setSteadfastBalance(result.error || 'Connection failed');
+        showToast(result.error || 'Steadfast check failed.');
+      } else {
+        setSteadfastBalance(`Connected • Balance: ৳${result.current_balance}`);
+        showToast(`Steadfast Connected! Balance: ৳${result.current_balance}`);
+      }
+    } catch (err: any) {
+      setSteadfastBalance(err?.message || 'Network error');
+    } finally {
+      setCheckingBalance(false);
     }
   };
 
@@ -2780,6 +2896,30 @@ export default function App() {
                                 <Printer className="w-3 h-3" />
                                 Print Slip
                               </button>
+                              {(() => {
+                                const ship = Array.isArray(o.courier_shipments)
+                                  ? o.courier_shipments[0]
+                                  : o.courier_shipments;
+                                if (ship?.tracking_code) {
+                                  return (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">
+                                      <Truck className="w-3 h-3" />
+                                      Steadfast: {ship.tracking_code}
+                                    </span>
+                                  );
+                                }
+                                return (
+                                  <button
+                                    type="button"
+                                    disabled={bookingOrderId === o.id || o.order_status === 'cancelled'}
+                                    onClick={() => handleAdminBookSteadfast(o)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-500 text-white text-[11px] font-bold hover:bg-orange-600 disabled:opacity-40 transition-colors"
+                                  >
+                                    <Truck className="w-3 h-3" />
+                                    {bookingOrderId === o.id ? 'Booking...' : 'Send to Steadfast'}
+                                  </button>
+                                );
+                              })()}
                             </div>
                             <select
                               value={o.order_status}
@@ -2991,11 +3131,28 @@ export default function App() {
                   );
                 })}
               </div>
-              <div className="border-t border-zinc-200 pt-4 space-y-2">
-                <h3 className="font-bold text-sm text-zinc-950">Bangladesh Courier Integrations (Readiness)</h3>
-                <p className="text-xs text-zinc-600">
-                  Architecture ready for Steadfast, Pathao, and RedX. Configure API keys in Vercel Environment Variables to activate live parcel booking.
-                </p>
+              <div className="border-t border-zinc-200 pt-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-bold text-sm text-zinc-950">Steadfast Courier Integration</h3>
+                    <p className="text-xs text-zinc-600 mt-0.5">
+                      Set <code className="font-mono bg-zinc-100 px-1 rounded">STEADFAST_API_KEY</code> and <code className="font-mono bg-zinc-100 px-1 rounded">STEADFAST_SECRET_KEY</code> in Vercel Environment Variables to enable 1-click parcel booking from Live Orders.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={checkingBalance}
+                    onClick={handleCheckSteadfastBalance}
+                    className="px-4 py-2 rounded-xl bg-zinc-950 hover:bg-orange-500 text-white text-xs font-bold disabled:opacity-50 transition-colors"
+                  >
+                    {checkingBalance ? 'Checking...' : 'Test Steadfast & Balance'}
+                  </button>
+                </div>
+                {steadfastBalance && (
+                  <p className="text-xs font-bold text-zinc-800 bg-zinc-100 border border-zinc-200 rounded-xl px-3.5 py-2">
+                    {steadfastBalance}
+                  </p>
+                )}
               </div>
             </div>
           )}
