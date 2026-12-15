@@ -28,7 +28,9 @@ async function verifyAdminSession(authHeader) {
     return { ok: false, status: 401, error: 'Invalid authorization token.' };
   }
 
-  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const rawSupabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
+  const urlMatch = rawSupabaseUrl.match(/https:\/\/[a-zA-Z0-9-]+\.supabase\.co/);
+  const supabaseUrl = (urlMatch ? urlMatch[0] : rawSupabaseUrl).replace(/\/+$/, '');
   const supabaseAnonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
   if (!supabaseUrl || !supabaseAnonKey) {
     return { ok: false, status: 503, error: 'Supabase environment variables are not configured on the server.' };
