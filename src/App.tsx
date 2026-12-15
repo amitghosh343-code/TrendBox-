@@ -193,7 +193,20 @@ export default function App() {
 
   // Admin state
   const [adminUserEmail, setAdminUserEmail] = useState<string | null>(null);
-  const [adminTab, setAdminTab] = useState<'orders' | 'inventory' | 'business'>('orders');
+  const [adminTab, setAdminTab] = useState<'orders' | 'inventory' | 'business' | 'ai_inbox'>('orders');
+  const [aiEnabled, setAiEnabled] = useState<boolean>(true);
+  const [aiInstructions, setAiInstructions] = useState<string>(
+    'Reply warmly in natural Bangla or Banglish matching the customer. Mention exact BDT price (৳650), automatic 10% combo discount on 2+ bags, and COD delivery (৳70 Inside Dhaka, ৳130 Outside Dhaka). Ask for Name, 11-digit phone number, and full address to confirm an order.'
+  );
+  const [savingAiSettings, setSavingAiSettings] = useState<boolean>(false);
+  const [aiConversations, setAiConversations] = useState<any[]>([]);
+  const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
+  const [convMessages, setConvMessages] = useState<any[]>([]);
+  const [testChatMessages, setTestChatMessages] = useState<Array<{ sender: 'customer' | 'ai'; text: string; imageUrl?: string | null }>>([
+    { sender: 'ai', text: 'Assalamu Alaikum! TREND BOX-e apnake shagotom. Kon bag-ta dekhte chachen? Sob bag ৳650, ar 2+ bag nile 10% combo discount!' },
+  ]);
+  const [testChatInput, setTestChatInput] = useState<string>('');
+  const [testChatLoading, setTestChatLoading] = useState<boolean>(false);
   const [newProdName, setNewProdName] = useState<string>('');
   const [newProdPrice, setNewProdPrice] = useState<number>(650);
   const [newProdSku, setNewProdSku] = useState<string>('');
@@ -360,11 +373,127 @@ export default function App() {
     }
   };
 
+  const fetchAiInboxData = async () => {
+    if (!supabase) return;
+    try {
+      const [{ data: settingsRow }, { data: convRows }] = await Promise.all([
+        supabase.from('ai_agent_settings').select('*').eq('id', 1).maybeSingle(),
+        supabase.from('chat_conversations').select('*').order('last_message_at', { ascending: false }).limit(30),
+      ]);
+      if (settingsRow) {
+        setAiEnabled(Boolean(settingsRow.ai_enabled));
+        if (settingsRow.tone_instructions) setAiInstructions(settingsRow.tone_instructions);
+      }
+      if (Array.isArray(convRows)) {
+        setAiConversations(convRows);
+        if (!selectedConvId && convRows[0]?.id) setSelectedConvId(convRows[0].id);
+      }
+    } catch {
+      // Migration 006 may not be run yet; fail silently
+    }
+  };
+
   useEffect(() => {
     if (page === 'admin' && adminUserEmail) {
       fetchLiveAdminOrders();
+      fetchAiInboxData();
     }
   }, [page, adminUserEmail]);
+
+  useEffect(() => {
+    if (!supabase || !selectedConvId || !adminUserEmail) return;
+    supabase
+      .from('chat_messages')
+      .select('*')
+      .eq('conversation_id', selectedConvId)
+      .order('created_at', { ascending: true })
+      .limit(50)
+      .then(({ data }) => {
+        if (Array.isArray(data)) setConvMessages(data);
+      });
+  }, [selectedConvId, adminUserEmail]);
+
+  const handleSaveAiSettings = async () => {
+    if (!supabase) return;
+    setSavingAiSettings(true);
+    try {
+      const { error } = await supabase
+        .from('ai_agent_settings')
+        .upsert({
+          id: 1,
+          ai_enabled: aiEnabled,
+          tone_instructions: aiInstructions.trim(),
+          updated_at: new Date().toISOString(),
+        });
+      if (error) {
+        showToast(error.message || 'Run migration 006 in Supabase SQL Editor first.');
+      } else {
+        showToast('AI Seller Agent settings saved!');
+      }
+    } finally {
+      setSavingAiSettings(false);
+    }
+  };
+
+  const handleToggleConvAiPause = async (convId: string, currentPaused: boolean) => {
+    if (!supabase) return;
+    const { error } = await supabase
+      .from('chat_conversations')
+      .update({ ai_paused: !currentPaused })
+      .eq('id', convId);
+    if (!error) {
+      setAiConversations((prev) =>
+        prev.map((c) => (c.id === convId ? { ...c, ai_paused: !currentPaused } : c))
+      );
+      showToast(!currentPaused ? 'AI paused for this chat' : 'AI resumed for this chat');
+    }
+  };
+
+  const handleSendTestChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const msg = testChatInput.trim();
+    if (!msg || testChatLoading || !supabase) return;
+    const nextHistory = [...testChatMessages, { sender: 'customer' as const, text: msg }];
+    setTestChatMessages(nextHistory);
+    setTestChatInput('');
+    setTestChatLoading(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      const res = await fetch('/api/ai-agent', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify({
+          message: msg,
+          history: nextHistory.slice(-8),
+          customInstructions: aiInstructions,
+          persistOrder: false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setTestChatMessages((prev) => [
+          ...prev,
+          { sender: 'ai', text: `Error: ${data.error || 'Could not reach /api/ai-agent'}` },
+        ]);
+      } else {
+        setTestChatMessages((prev) => [
+          ...prev,
+          { sender: 'ai', text: data.reply, imageUrl: data.imageUrl || null },
+        ]);
+      }
+    } catch (err: any) {
+      setTestChatMessages((prev) => [
+        ...prev,
+        { sender: 'ai', text: err?.message || 'Network error testing AI agent.' },
+      ]);
+    } finally {
+      setTestChatLoading(false);
+    }
+  };
 
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3156,6 +3285,16 @@ export default function App() {
             >
               Business &amp; Shipping
             </button>
+            <button
+              type="button"
+              onClick={() => setAdminTab('ai_inbox')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${
+                adminTab === 'ai_inbox' ? 'bg-orange-500 text-white' : 'bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              AI Agent &amp; Inbox
+            </button>
           </div>
 
           {adminTab === 'orders' ? (
@@ -3427,7 +3566,7 @@ export default function App() {
                 ))}
               </div>
             </div>
-          ) : (
+          ) : adminTab === 'business' ? (
             <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-5">
               <div>
                 <h2 className="font-bold text-base text-zinc-950">Delivery Charges &amp; Shipping Zones</h2>
@@ -3504,6 +3643,222 @@ export default function App() {
                     {steadfastBalance}
                   </p>
                 )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {/* Top Row: AI Controls + Meta Webhook Setup */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-bold text-base text-zinc-950">AI Seller Agent Controls</h2>
+                      <p className="text-xs text-zinc-500">Auto-replies in Bangla/Banglish &amp; captures COD orders.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAiEnabled((v) => !v)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                        aiEnabled ? 'bg-emerald-600 text-white' : 'bg-zinc-200 text-zinc-700'
+                      }`}
+                    >
+                      {aiEnabled ? 'AI is ON' : 'AI is OFF'}
+                    </button>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-700 mb-1.5">
+                      Custom Instructions (Bangla / English)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={aiInstructions}
+                      onChange={(e) => setAiInstructions(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-zinc-300 text-xs text-zinc-800"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingAiSettings}
+                    onClick={handleSaveAiSettings}
+                    className="px-4 py-2 rounded-xl bg-zinc-950 hover:bg-orange-500 text-white text-xs font-bold disabled:opacity-50 transition-colors"
+                  >
+                    {savingAiSettings ? 'Saving...' : 'Save AI Settings'}
+                  </button>
+                </div>
+
+                <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
+                  <h2 className="font-bold text-base text-zinc-950">Meta Messenger &amp; WhatsApp Webhook</h2>
+                  <p className="text-xs text-zinc-600">
+                    Connect your Facebook Page &amp; WhatsApp Cloud API in Meta Developers using this Callback URL:
+                  </p>
+                  <div className="flex items-center gap-2 bg-zinc-100 border border-zinc-200 rounded-xl px-3 py-2">
+                    <code className="text-[11px] font-mono text-zinc-900 truncate flex-1">
+                      https://trend-box-green.vercel.app/api/meta-webhook
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText('https://trend-box-green.vercel.app/api/meta-webhook');
+                        showToast('Webhook URL copied!');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-zinc-950 text-white text-[11px] font-bold shrink-0"
+                    >
+                      Copy
+                    </button>
+                  </div>
+                  <div className="text-[11px] text-zinc-600 space-y-1 bg-zinc-50 border border-zinc-200 rounded-xl p-3">
+                    <p className="font-bold text-zinc-800">Vercel Environment Variables Needed:</p>
+                    <p>• <code className="font-mono">GEMINI_API_KEY</code> (AI brain)</p>
+                    <p>• <code className="font-mono">META_VERIFY_TOKEN</code> (e.g. <code className="font-mono">trendbox_meta_verify_2026</code>)</p>
+                    <p>• <code className="font-mono">META_PAGE_ACCESS_TOKEN</code> (Facebook Messenger)</p>
+                    <p>• <code className="font-mono">WHATSAPP_CLOUD_TOKEN</code> &amp; <code className="font-mono">WHATSAPP_PHONE_NUMBER_ID</code></p>
+                    <p>• <code className="font-mono">SUPABASE_SERVICE_ROLE_KEY</code> (Auto-save chat &amp; orders)</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom Row: Unified Inbox + Live AI Phone Simulator */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-bold text-base text-zinc-950">Omnichannel Inbox ({aiConversations.length})</h2>
+                    <button
+                      type="button"
+                      onClick={fetchAiInboxData}
+                      className="text-xs font-bold text-orange-600 hover:underline"
+                    >
+                      Refresh
+                    </button>
+                  </div>
+                  {aiConversations.length === 0 ? (
+                    <p className="text-xs text-zinc-500 py-8 text-center">
+                      No Messenger or WhatsApp messages yet. Once Meta Webhook is connected, customer chats will appear here.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+                      <div className="sm:col-span-2 space-y-1.5 max-h-80 overflow-y-auto pr-1">
+                        {aiConversations.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => setSelectedConvId(c.id)}
+                            className={`w-full text-left p-2.5 rounded-xl border text-xs transition-colors ${
+                              selectedConvId === c.id
+                                ? 'bg-zinc-950 text-white border-zinc-950'
+                                : 'bg-zinc-50 text-zinc-800 border-zinc-200 hover:bg-zinc-100'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-bold truncate">{c.customer_name || c.external_user_id}</span>
+                              <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-400">
+                                {c.channel}
+                              </span>
+                            </div>
+                            <p className="text-[11px] opacity-75 truncate mt-0.5">{c.last_message}</p>
+                          </button>
+                        ))}
+                      </div>
+                      <div className="sm:col-span-3 border border-zinc-200 rounded-xl p-3 flex flex-col justify-between h-80 bg-zinc-50">
+                        {(() => {
+                          const activeConv = aiConversations.find((c) => c.id === selectedConvId);
+                          if (!activeConv) return <p className="text-xs text-zinc-500 m-auto">Select a conversation</p>;
+                          return (
+                            <>
+                              <div className="flex items-center justify-between border-b border-zinc-200 pb-2 mb-2">
+                                <span className="text-xs font-bold text-zinc-900">
+                                  {activeConv.customer_name || activeConv.external_user_id}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleConvAiPause(activeConv.id, activeConv.ai_paused)}
+                                  className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                                    activeConv.ai_paused ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+                                  }`}
+                                >
+                                  {activeConv.ai_paused ? 'AI Paused' : 'AI Active'}
+                                </button>
+                              </div>
+                              <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+                                {convMessages.map((m) => (
+                                  <div
+                                    key={m.id}
+                                    className={`max-w-[85%] rounded-xl px-3 py-2 text-xs ${
+                                      m.sender === 'customer'
+                                        ? 'bg-white border border-zinc-200 text-zinc-900 mr-auto'
+                                        : 'bg-zinc-950 text-white ml-auto'
+                                    }`}
+                                  >
+                                    <p>{m.message_text}</p>
+                                    {m.image_url && (
+                                      <img src={m.image_url} alt="Product" className="mt-1.5 w-24 h-24 object-cover rounded-lg" />
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Live Phone Preview Test Chat */}
+                <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="font-bold text-base text-zinc-950">Test AI Agent (Live Preview)</h2>
+                      <p className="text-xs text-zinc-500">Test how your AI replies before connecting Messenger.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTestChatMessages([
+                          { sender: 'ai', text: 'Assalamu Alaikum! TREND BOX-e apnake shagotom. Kon bag-ta dekhte chachen?' },
+                        ])
+                      }
+                      className="text-xs font-bold text-zinc-500 hover:text-zinc-900"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <div className="border border-zinc-200 rounded-2xl bg-zinc-50 p-3 h-72 overflow-y-auto space-y-2.5">
+                    {testChatMessages.map((m, i) => (
+                      <div
+                        key={i}
+                        className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
+                          m.sender === 'customer'
+                            ? 'bg-orange-500 text-white ml-auto'
+                            : 'bg-white border border-zinc-200 text-zinc-900 mr-auto'
+                        }`}
+                      >
+                        <p className="whitespace-pre-line">{m.text}</p>
+                        {m.imageUrl && (
+                          <img src={m.imageUrl} alt="Matched bag" className="mt-2 w-24 h-24 object-cover rounded-xl border border-zinc-200" />
+                        )}
+                      </div>
+                    ))}
+                    {testChatLoading && (
+                      <p className="text-[11px] text-zinc-400 italic">AI is typing...</p>
+                    )}
+                  </div>
+                  <form onSubmit={handleSendTestChat} className="flex gap-2">
+                    <input
+                      type="text"
+                      value={testChatInput}
+                      onChange={(e) => setTestChatInput(e.target.value)}
+                      placeholder="Type like a customer: 'Brown bag ta koto?'..."
+                      className="flex-1 px-3 py-2 rounded-xl border border-zinc-300 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={testChatLoading}
+                      className="px-4 py-2 rounded-xl bg-zinc-950 hover:bg-orange-500 text-white text-xs font-bold disabled:opacity-50 transition-colors"
+                    >
+                      Send
+                    </button>
+                  </form>
+                </div>
               </div>
             </div>
           )}
