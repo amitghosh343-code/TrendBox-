@@ -145,6 +145,8 @@ export default function App() {
   const [cardVariantMap, setCardVariantMap] = useState<Record<string, string>>({});
   const [activeLookIdx, setActiveLookIdx] = useState<number>(0);
   const [lookAltAngle, setLookAltAngle] = useState<boolean>(false);
+  const [heroSlideIdx, setHeroSlideIdx] = useState<number>(0);
+  const [heroTilt, setHeroTilt] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   // Catalog & Search state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -1265,94 +1267,224 @@ export default function App() {
   // ==========================================================================
   const renderHome = () => (
     <div className="space-y-14 pb-16">
-      {/* Editorial Hero Banner */}
-      <section className="relative bg-zinc-950 text-white overflow-hidden">
-        <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-orange-500/15 blur-3xl pointer-events-none" />
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-20 grid lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-6 space-y-6 z-10">
-            <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 text-orange-300 text-[11px] font-bold uppercase tracking-widest px-3.5 py-1.5 rounded-full">
-              <Sparkles className="w-3.5 h-3.5 text-orange-400" />
-              <span>Shop Smart. Live Trendy. • Bangladesh</span>
-            </div>
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.06]">
-              {t.heroTitlePrefix}{' '}
-              <span className="font-editorial italic font-semibold text-orange-400">
-                {t.heroTitleHighlight}
-              </span>
-            </h1>
-            <p className="text-zinc-300 text-sm sm:text-base max-w-lg leading-relaxed">
-              {t.heroDesc}
-            </p>
-            <div className="flex flex-wrap gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => navigate('shop')}
-                className="inline-flex items-center gap-2 bg-orange-500 hover:bg-orange-600 text-white font-bold px-7 py-3.5 rounded-full text-sm transition-all shadow-lg shadow-orange-500/25"
-              >
-                {t.shopCollection}
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('tracking')}
-                className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white font-semibold px-6 py-3.5 rounded-full text-sm border border-white/20 transition-colors"
-              >
-                {t.trackOrder}
-              </button>
-            </div>
-            <div className="grid grid-cols-3 gap-3 pt-4 border-t border-zinc-800/80 max-w-md text-xs">
-              <div>
-                <p className="text-zinc-400">Inside Dhaka</p>
-                <p className="font-extrabold text-white text-sm mt-0.5">৳70 • 24–48h</p>
-              </div>
-              <div>
-                <p className="text-zinc-400">Dhaka Sub-Area</p>
-                <p className="font-extrabold text-white text-sm mt-0.5">৳100 • 24–72h</p>
-              </div>
-              <div>
-                <p className="text-zinc-400">Outside Dhaka</p>
-                <p className="font-extrabold text-white text-sm mt-0.5">৳130 • 48–72h</p>
-              </div>
-            </div>
-          </div>
+      {/* 3D Motion Interactive Hero Showcase */}
+      <section className="relative overflow-hidden transition-colors duration-700">
+        {(() => {
+          const heroSlides = [
+            {
+              sku: 'TB-BAG-PW-BRN',
+              watermark: 'COFFEE',
+              edition: 'Signature Edition',
+              headline: 'Patchwork Coffee',
+              sub: 'Structured two-tone crossbody with top handle & adjustable strap.',
+              bgClass: 'bg-gradient-to-br from-[#2a1810] via-[#4a2614] to-[#120b07] text-white',
+              watermarkColor: 'text-orange-300/15',
+              accentBg: 'bg-orange-500 hover:bg-orange-600 text-white',
+              pillClass: 'bg-white/10 border-white/20 text-orange-200',
+              swatch: '#7c4a2d',
+            },
+            {
+              sku: 'TB-BAG-PW-BLU',
+              watermark: 'GLACIER',
+              edition: 'Sky Blue Edit',
+              headline: 'Glacier Sky',
+              sub: 'Cool slate-blue felt & vegan leather finish for effortless daytime wear.',
+              bgClass: 'bg-gradient-to-br from-[#e2edf7] via-[#cbdcf0] to-[#b4cce6] text-zinc-950',
+              watermarkColor: 'text-sky-900/10',
+              accentBg: 'bg-zinc-950 hover:bg-sky-700 text-white',
+              pillClass: 'bg-zinc-950/10 border-zinc-950/15 text-sky-900',
+              swatch: '#6b94b8',
+            },
+            {
+              sku: 'TB-BAG-FB-KHK',
+              watermark: 'KHAKI',
+              edition: 'Fur Charm Edition',
+              headline: 'Khaki Saddle',
+              sub: 'Rounded mini saddle silhouette with magnetic flap & detachable fur ball.',
+              bgClass: 'bg-gradient-to-br from-[#f6efe5] via-[#eadbc8] to-[#dcc5a9] text-zinc-950',
+              watermarkColor: 'text-amber-950/10',
+              accentBg: 'bg-zinc-950 hover:bg-orange-600 text-white',
+              pillClass: 'bg-zinc-950/10 border-zinc-950/15 text-amber-950',
+              swatch: '#c8a986',
+            },
+            {
+              sku: 'TB-BAG-PW-BLK',
+              watermark: 'ONYX',
+              edition: 'Monochrome Pro',
+              headline: 'Onyx Black',
+              sub: 'Sleek all-black everyday essential built for office, campus & evenings.',
+              bgClass: 'bg-gradient-to-br from-[#09090b] via-[#18181b] to-[#27272a] text-white',
+              watermarkColor: 'text-white/10',
+              accentBg: 'bg-orange-500 hover:bg-orange-600 text-white',
+              pillClass: 'bg-white/10 border-white/20 text-zinc-200',
+              swatch: '#18181b',
+            },
+            {
+              sku: 'TB-BAG-PW-WHT',
+              watermark: 'IVORY',
+              edition: 'Pearl Minimal',
+              headline: 'Pearl White',
+              sub: 'Crisp cream-white two-tone texture that elevates any festive or casual fit.',
+              bgClass: 'bg-gradient-to-br from-[#fafaf9] via-[#f5f0eb] to-[#e7dfd5] text-zinc-950',
+              watermarkColor: 'text-stone-900/10',
+              accentBg: 'bg-zinc-950 hover:bg-orange-500 text-white',
+              pillClass: 'bg-zinc-950/10 border-zinc-950/15 text-zinc-800',
+              swatch: '#f5f5f4',
+            },
+          ];
 
-          <div className="lg:col-span-6 grid grid-cols-2 gap-4 items-end">
-            <div
-              onClick={() => products[0] && openProduct(products[0])}
-              className="group relative rounded-3xl overflow-hidden border border-zinc-800 shadow-2xl cursor-pointer aspect-[4/5]"
-            >
-              <img
-                src={HERO_IMAGE}
-                alt="Two-Tone Patchwork Crossbody Bag"
-                fetchPriority="high"
-                decoding="async"
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-x-3 bottom-3 bg-zinc-950/85 backdrop-blur-md border border-zinc-800 rounded-2xl p-3">
-                <p className="text-[10px] uppercase tracking-wider text-orange-400 font-bold">Best Seller</p>
-                <p className="text-xs font-bold text-white truncate">Patchwork Crossbody</p>
-                <p className="text-xs font-extrabold text-orange-400 mt-0.5">৳650</p>
-              </div>
-            </div>
+          const slide = heroSlides[heroSlideIdx] || heroSlides[0];
+          let matchedProduct = products[0];
+          let matchedVariant = products[0]?.variants[0];
+          for (const p of products) {
+            const found = p.variants.find((v) => v.sku === slide.sku);
+            if (found) {
+              matchedProduct = p;
+              matchedVariant = found;
+              break;
+            }
+          }
 
+          const handlePointerMove = (e: React.MouseEvent<HTMLDivElement>) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 18;
+            const ny = ((e.clientY - rect.top) / rect.height - 0.5) * -18;
+            setHeroTilt({ x: ny, y: nx });
+          };
+
+          return (
             <div
-              onClick={() => products[1] && openProduct(products[1])}
-              className="group relative rounded-3xl overflow-hidden border border-zinc-800 shadow-2xl cursor-pointer aspect-[4/5] translate-y-4 sm:translate-y-6"
+              onMouseMove={handlePointerMove}
+              onMouseLeave={() => setHeroTilt({ x: 0, y: 0 })}
+              className={`relative min-h-[540px] lg:min-h-[600px] flex items-center transition-all duration-700 ${slide.bgClass}`}
             >
-              <img
-                src="/images/bag_fb_khaki.jpg"
-                alt="Mini Saddle Crossbody Bag"
-                decoding="async"
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-x-3 bottom-3 bg-zinc-950/85 backdrop-blur-md border border-zinc-800 rounded-2xl p-3">
-                <p className="text-[10px] uppercase tracking-wider text-orange-400 font-bold">New Arrival</p>
-                <p className="text-xs font-bold text-white truncate">Mini Saddle + Charm</p>
-                <p className="text-xs font-extrabold text-orange-400 mt-0.5">৳650 • 2+ = 10% Off</p>
+              {/* Giant 3D Watermark Typography */}
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden font-black tracking-tighter text-[22vw] sm:text-[18vw] lg:text-[15rem] leading-none transition-all duration-700 ${slide.watermarkColor}`}
+                style={{
+                  transform: `perspective(1200px) translate3d(${heroTilt.y * -0.9}px, ${heroTilt.x * 0.9}px, 0)`,
+                }}
+              >
+                {slide.watermark}
+              </div>
+
+              <div className="relative z-10 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10 lg:py-14 grid lg:grid-cols-12 gap-8 items-center">
+                {/* Left HUD: Title, Price & Instant Action */}
+                <div className="lg:col-span-4 space-y-4 order-2 lg:order-1">
+                  <div className={`inline-flex items-center gap-2 border text-[11px] font-bold uppercase tracking-widest px-3 py-1 rounded-full ${slide.pillClass}`}>
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{slide.edition}</span>
+                  </div>
+                  <h1 className="text-4xl sm:text-5xl font-black tracking-tight leading-[1.02]">
+                    {slide.headline}
+                  </h1>
+                  <p className="text-xs sm:text-sm opacity-80 leading-relaxed max-w-sm">
+                    {slide.sub}
+                  </p>
+                  <div className="flex items-baseline gap-3 pt-1">
+                    <span className="text-3xl sm:text-4xl font-black tracking-tight">
+                      {formatBDT(matchedVariant?.priceBdt || 650)}
+                    </span>
+                    <span className="text-xs font-bold opacity-75">
+                      {matchedVariant?.stock ? `${matchedVariant.stock} pcs in stock` : 'In Stock'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      disabled={!matchedProduct || !matchedVariant || matchedVariant.stock === 0}
+                      onClick={() => matchedProduct && matchedVariant && addToCart(matchedProduct, matchedVariant, 1, false)}
+                      className={`inline-flex items-center gap-2 font-bold px-6 py-3 rounded-full text-xs sm:text-sm transition-all shadow-lg ${slide.accentBg}`}
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                      <span>{t.addToCart}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => matchedProduct && matchedVariant && openProduct(matchedProduct, matchedVariant.id)}
+                      className="inline-flex items-center gap-1.5 px-5 py-3 rounded-full text-xs sm:text-sm font-bold border border-current/25 hover:bg-current/10 transition-colors"
+                    >
+                      <span>View Details</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Center Stage: 3D Floating & Tilting Bag */}
+                <div className="lg:col-span-5 flex flex-col items-center justify-center order-1 lg:order-2">
+                  <div
+                    key={slide.sku}
+                    onClick={() => matchedProduct && matchedVariant && openProduct(matchedProduct, matchedVariant.id)}
+                    className="tb-enter-3d cursor-pointer relative w-64 h-64 sm:w-80 sm:h-80 lg:w-96 lg:h-96 flex items-center justify-center"
+                    style={{
+                      transform: `perspective(1200px) rotateX(${heroTilt.x}deg) rotateY(${heroTilt.y}deg)`,
+                      transition: 'transform 180ms ease-out',
+                    }}
+                  >
+                    <div className="tb-float-3d w-full h-full rounded-[2.5rem] overflow-hidden shadow-[0_32px_64px_-16px_rgba(0,0,0,0.45)] border border-white/25">
+                      <img
+                        src={matchedVariant?.image || HERO_IMAGE}
+                        alt={`${matchedProduct?.name} - ${matchedVariant?.label}`}
+                        fetchPriority="high"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right HUD: Specs & 10% Combo Badge */}
+                <div className="lg:col-span-3 space-y-3 order-3 hidden lg:block">
+                  <div className={`rounded-2xl border p-4 backdrop-blur-md space-y-2 ${slide.pillClass}`}>
+                    <p className="text-[10px] font-bold uppercase tracking-widest opacity-75">Combo Offer</p>
+                    <p className="text-sm font-extrabold">Buy Any 2+ Bags = 10% Off</p>
+                    <p className="text-xs opacity-80">2 bags for ৳1,170 automatically in cart.</p>
+                  </div>
+                  <div className={`rounded-2xl border p-4 backdrop-blur-md space-y-1.5 text-xs ${slide.pillClass}`}>
+                    <p className="text-[10px] font-bold uppercase tracking-widest opacity-75">Cash on Delivery</p>
+                    <p className="font-semibold">Dhaka ৳70 • Sub-Area ৳100</p>
+                    <p className="font-semibold">All 64 Districts ৳130</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom Colorway Switcher Bar */}
+              <div className="absolute bottom-4 inset-x-0 z-20 flex items-center justify-center gap-3 px-4">
+                <button
+                  type="button"
+                  onClick={() => setHeroSlideIdx((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)}
+                  className="w-8 h-8 rounded-full bg-black/25 hover:bg-black/45 text-white flex items-center justify-center backdrop-blur-md text-xs font-bold transition-colors"
+                  aria-label="Previous bag"
+                >
+                  ‹
+                </button>
+                <div className="flex items-center gap-2 bg-black/25 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/15">
+                  {heroSlides.map((sl, i) => (
+                    <button
+                      key={sl.sku}
+                      type="button"
+                      onClick={() => setHeroSlideIdx(i)}
+                      aria-label={`Show ${sl.headline}`}
+                      title={sl.headline}
+                      className={`h-3.5 rounded-full transition-all duration-300 border border-white/60 ${
+                        i === heroSlideIdx ? 'w-8 scale-105 ring-2 ring-white' : 'w-3.5 opacity-70 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: sl.swatch }}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHeroSlideIdx((prev) => (prev + 1) % heroSlides.length)}
+                  className="w-8 h-8 rounded-full bg-black/25 hover:bg-black/45 text-white flex items-center justify-center backdrop-blur-md text-xs font-bold transition-colors"
+                  aria-label="Next bag"
+                >
+                  ›
+                </button>
               </div>
             </div>
-          </div>
-        </div>
+          );
+        })()}
       </section>
 
       {/* Interactive "Try the Look" 3D Style Studio */}
