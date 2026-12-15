@@ -705,7 +705,7 @@ export default function App() {
       .from('shipping_zones')
       .update({
         fee_bdt: Math.max(0, Math.round(edit.feeBdt)),
-        eta: edit.eta.trim(),
+        eta_text: edit.eta.trim(),
       })
       .eq('id', zoneId);
     setSavingZoneId(null);
