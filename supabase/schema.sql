@@ -75,6 +75,7 @@ create table if not exists public.orders (
   street_address text not null,
   delivery_note text,
   subtotal_bdt integer not null check (subtotal_bdt >= 0),
+  discount_bdt integer not null default 0 check (discount_bdt >= 0),
   shipping_bdt integer not null check (shipping_bdt >= 0),
   total_bdt integer not null check (total_bdt >= 0),
   payment_method text not null check (payment_method in ('cod', 'bkash', 'sslcommerz')),
@@ -138,6 +139,9 @@ alter table public.customers enable row level security;
 alter table public.orders enable row level security;
 alter table public.order_items enable row level security;
 alter table public.courier_shipments enable row level security;
+alter table public.admin_users enable row level security;
+alter table public.inventory_movements enable row level security;
+alter table public.payment_transactions enable row level security;
 
 -- Public catalog read
 create policy "Public read active products" on public.products for select using (is_active = true);

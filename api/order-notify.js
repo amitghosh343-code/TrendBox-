@@ -106,58 +106,103 @@ async function sendWhatsAppAlert(text) {
   return { configured: false, ok: false };
 }
 
-export default async function handler(req, res) {
-  const isTest =
-    req.method === 'GET' &&
-    ((req.query && req.query.test === '1') ||
-      (typeof req.url === 'string' && req.url.includes('test=1')));
+// Best-effort per-instance throttling. For globally consistent protection on
+// serverless deployments, configure an external rate limiter at the edge.
+const RATE_WINDOW_MS = 60_000;
+const RATE_LIMIT = 20;
+const requestBuckets = new Map();
 
-  if (req.method !== 'POST' && !isTest) {
+function allowRequest(key, now = Date.now()) {
+  const current = requestBuckets.get(key);
+  if (!current || now - current.startedAt >= RATE_WINDOW_MS) {
+    requestBuckets.set(key, { startedAt: now, count: 1 });
+    if (requestBuckets.size > 5000) {
+      for (const [bucketKey, bucket] of requestBuckets) {
+        if (now - bucket.startedAt >= RATE_WINDOW_MS) requestBuckets.delete(bucketKey);
+      }
+    }
+    return true;
+  }
+  current.count += 1;
+  return current.count <= RATE_LIMIT;
+}
+
+function normalizeBdPhone(value) {
+  let digits = String(value || '').replace(/[\s()-]/g, '');
+  if (digits.startsWith('+880')) digits = '0' + digits.slice(4);
+  else if (digits.startsWith('880')) digits = '0' + digits.slice(3);
+  return digits;
+}
+
+function validBdPhone(value) {
+  return /^01[3-9]\d{8}$/.test(normalizeBdPhone(value));
+}
+
+function validAmount(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 2_000_000;
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
+  const origin = typeof req.headers?.origin === 'string' ? req.headers.origin : '';
+  const configuredOrigins = (process.env.ALLOWED_ORDER_NOTIFY_ORIGINS || '')
+    .split(',').map((item) => item.trim()).filter(Boolean);
+  if (configuredOrigins.length && origin && !configuredOrigins.includes(origin)) {
+    return res.status(403).json({ ok: false, error: 'Origin not allowed' });
+  }
+
+  const forwarded = req.headers?.['x-forwarded-for'];
+  const ip = (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : '') ||
+    req.socket?.remoteAddress || 'unknown';
+  if (!allowRequest(ip)) {
+    return res.status(429).json({ ok: false, error: 'Too many requests. Try again shortly.' });
+  }
+
+  const contentType = String(req.headers?.['content-type'] || '').toLowerCase();
+  if (contentType && !contentType.includes('application/json')) {
+    return res.status(415).json({ ok: false, error: 'Content-Type must be application/json.' });
+  }
+
   try {
-    let text = '✅ TREND BOX Alert Test Successful!';
-    let subject = 'TREND BOX Alert Test';
-
-    if (!isTest) {
-      const body = req.body && typeof req.body === 'object' ? req.body : null;
-      if (!body) {
-        return res.status(400).json({ ok: false, error: 'Invalid JSON request body.' });
-      }
-
-      const orderNumber = cleanText(body.orderNumber, MAX_LEN.orderNumber);
-      const customerName = cleanText(body.customerName, MAX_LEN.customerName);
-      const phone = cleanText(body.phone, MAX_LEN.phone);
-      const address = cleanText(body.address, MAX_LEN.address);
-      const district = cleanText(body.district, MAX_LEN.district);
-      const zoneLabel = cleanText(body.zoneLabel, MAX_LEN.zoneLabel);
-      const itemsText = cleanText(body.itemsText, MAX_LEN.itemsText);
-      const discountBdt = Math.max(0, Math.round(Number(body.discountBdt) || 0));
-      const shippingBdt = Math.max(0, Math.round(Number(body.shippingBdt) || 0));
-      const totalBdt = Math.max(0, Math.round(Number(body.totalBdt) || 0));
-
-      if (!orderNumber || !customerName || !phone) {
-        return res.status(400).json({
-          ok: false,
-          error: 'orderNumber, customerName, and phone are required.',
-        });
-      }
-
-      subject = `New TREND BOX Order ${orderNumber} (৳${totalBdt})`;
-      const lines = [
-        '🛍️ NEW TREND BOX ORDER',
-        `Order ID: ${orderNumber}`,
-        `👤 ${customerName}`,
-        `📞 ${phone}`,
-        `📍 ${address || 'N/A'}${district ? `, ${district}` : ''}${zoneLabel ? ` (${zoneLabel})` : ''}`,
-        `📦 Items:\n${itemsText || 'N/A'}`,
-        discountBdt > 0 ? `🏷️ 10% Combo Discount: -৳${discountBdt}` : null,
-        `🚚 Shipping: ৳${shippingBdt}`,
-        `💰 Total COD: ৳${totalBdt}`,
-      ].filter(Boolean);
-      text = lines.join('\n');
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+    if (!body) {
+      return res.status(400).json({ ok: false, error: 'Invalid JSON request body.' });
     }
+
+    const orderNumber = cleanText(body.orderNumber, MAX_LEN.orderNumber);
+    const customerName = cleanText(body.customerName, MAX_LEN.customerName);
+    const phone = normalizeBdPhone(cleanText(body.phone, MAX_LEN.phone));
+    const address = cleanText(body.address, MAX_LEN.address);
+    const district = cleanText(body.district, MAX_LEN.district);
+    const zoneLabel = cleanText(body.zoneLabel, MAX_LEN.zoneLabel);
+    const itemsText = cleanText(body.itemsText, MAX_LEN.itemsText);
+    const discountBdt = body.discountBdt ?? 0;
+    const shippingBdt = body.shippingBdt ?? 0;
+    const totalBdt = body.totalBdt;
+
+    if (!orderNumber || !customerName || customerName.length < 2 || !validBdPhone(phone)) {
+      return res.status(400).json({ ok: false, error: 'Valid order number, customer name, and Bangladesh mobile number are required.' });
+    }
+    if (![discountBdt, shippingBdt, totalBdt].every(validAmount)) {
+      return res.status(400).json({ ok: false, error: 'Amounts must be non-negative integer BDT values within the allowed range.' });
+    }
+
+    const subject = `New TREND BOX Order ${orderNumber} (৳${totalBdt})`;
+    const lines = [
+      '🛍️ NEW TREND BOX ORDER',
+      `Order ID: ${orderNumber}`,
+      `👤 ${customerName}`,
+      `📞 ${phone}`,
+      `📍 ${address || 'N/A'}${district ? `, ${district}` : ''}${zoneLabel ? ` (${zoneLabel})` : ''}`,
+      `📦 Items:\n${itemsText || 'N/A'}`,
+      discountBdt > 0 ? `🏷️ Combo Discount: -৳${discountBdt}` : null,
+      `🚚 Shipping: ৳${shippingBdt}`,
+      `💰 Total COD: ৳${totalBdt}`,
+    ].filter(Boolean);
+    const text = lines.join('\n');
 
     const [telegram, email, whatsapp] = await Promise.all([
       sendTelegramAlert(text),

@@ -127,7 +127,7 @@ test('api/order-notify: returns 503 when Telegram env vars are not set (no hardc
   delete process.env.TELEGRAM_CHAT_ID;
 
   const res = createMockRes();
-  await orderNotifyHandler({ method: 'POST', body: { orderNumber: 'TB-1', customerName: 'Test', phone: '01711111111' } }, res);
+  await orderNotifyHandler({ method: 'POST', body: { orderNumber: 'TB-1', customerName: 'Test Customer', phone: '01711111111', discountBdt: 0, shippingBdt: 70, totalBdt: 720 } }, res);
   assert.equal(res.state.statusCode, 503);
   assert.equal(res.state.body.ok, false);
 
@@ -185,7 +185,7 @@ test('api/order-notify: validates required fields and forwards sanitized payload
   assert.ok(capturedPayload.text.includes('1240'));
 });
 
-test('api/order-notify: supports CallMeBot WhatsApp and Resend Email channels', async () => {
+test('api/order-notify: supports CallMeBot WhatsApp and Resend Email channels on POST', async () => {
   process.env.CALLMEBOT_API_KEY = 'cb-key-123';
   process.env.WHATSAPP_ALERT_PHONE = '8801616396889';
   process.env.RESEND_API_KEY = 're_test_123';
@@ -198,7 +198,7 @@ test('api/order-notify: supports CallMeBot WhatsApp and Resend Email channels', 
   };
 
   const res = createMockRes();
-  await orderNotifyHandler({ method: 'GET', query: { test: '1' }, url: '/api/order-notify?test=1' }, res);
+  await orderNotifyHandler({ method: 'POST', headers: { 'content-type': 'application/json' }, body: { orderNumber: 'TB-202612-ABC123', customerName: 'Test Customer', phone: '01711111111', totalBdt: 720, shippingBdt: 70, discountBdt: 0 } }, res);
 
   globalThis.fetch = origFetch;
   delete process.env.CALLMEBOT_API_KEY;
@@ -211,6 +211,20 @@ test('api/order-notify: supports CallMeBot WhatsApp and Resend Email channels', 
   assert.equal(res.state.body.channels.email.ok, true);
   assert.ok(calledUrls.some((u) => u.includes('api.callmebot.com/whatsapp.php')));
   assert.ok(calledUrls.some((u) => u.includes('api.resend.com/emails')));
+});
+
+test('api/order-notify: blocks GET test trigger and validates BD phone and amount', async () => {
+  const getRes = createMockRes();
+  await orderNotifyHandler({ method: 'GET', query: { test: '1' }, url: '/api/order-notify?test=1' }, getRes);
+  assert.equal(getRes.state.statusCode, 405);
+
+  const badPhone = createMockRes();
+  await orderNotifyHandler({ method: 'POST', body: { orderNumber: 'TB-1', customerName: 'Test', phone: '01212345678', totalBdt: 500 } }, badPhone);
+  assert.equal(badPhone.state.statusCode, 400);
+
+  const badAmount = createMockRes();
+  await orderNotifyHandler({ method: 'POST', body: { orderNumber: 'TB-1', customerName: 'Test', phone: '01711111111', totalBdt: -1 } }, badAmount);
+  assert.equal(badAmount.state.statusCode, 400);
 });
 
 function loadAdminUtilsModule() {

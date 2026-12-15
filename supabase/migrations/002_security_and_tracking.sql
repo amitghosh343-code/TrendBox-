@@ -78,8 +78,31 @@ begin
     raise exception 'Complete street address is required';
   end if;
 
-  if jsonb_array_length(coalesce(p_items, '[]'::jsonb)) = 0 then
-    raise exception 'Cart is empty';
+  if jsonb_typeof(coalesce(p_items, '[]'::jsonb)) <> 'array'
+     or jsonb_array_length(coalesce(p_items, '[]'::jsonb)) = 0 then
+    raise exception 'Cart is empty or invalid';
+  end if;
+
+  if jsonb_array_length(p_items) > 10 then
+    raise exception 'Too many distinct cart lines';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_items) e
+    group by upper(trim(coalesce(e->>'sku', '')))
+    having count(*) > 1
+  ) then
+    raise exception 'Duplicate SKU lines are not allowed; combine quantities';
+  end if;
+
+  if exists (
+    select 1 from jsonb_array_elements(p_items) e
+    where coalesce(e->>'sku', '') = ''
+       or coalesce((e->>'quantity')::integer, 0) < 1
+       or coalesce((e->>'quantity')::integer, 0) > 20
+  ) then
+    raise exception 'Invalid SKU or quantity (quantity must be 1-20)';
   end if;
 
   select fee_bdt into v_shipping_bdt
