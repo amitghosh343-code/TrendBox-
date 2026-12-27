@@ -1,5 +1,5 @@
 const SITE_URL = (process.env.VITE_SITE_URL || 'https://trend-box-green.vercel.app').replace(/\/+$/, '');
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
 
 const FALLBACK_CATALOG = [
   {
