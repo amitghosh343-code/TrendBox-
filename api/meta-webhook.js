@@ -17,27 +17,41 @@ function verifyMetaSignature(req) {
 
 async function supabaseRest(path, method = 'GET', body = null) {
   const { supabaseUrl, serviceKey } = getCleanSupabaseConfig();
-  if (!supabaseUrl || !serviceKey) return null;
+  if (!supabaseUrl || !serviceKey) {
+    console.error('[meta-webhook] Missing Supabase URL or SUPABASE_SERVICE_ROLE_KEY');
+    return null;
+  }
+
+  const headers = {
+    apikey: serviceKey,
+    'Content-Type': 'application/json',
+    Prefer: method === 'POST' ? 'return=representation,resolution=merge-duplicates' : 'return=representation',
+  };
+  if (!serviceKey.startsWith('sb_secret_')) {
+    headers.Authorization = `Bearer ${serviceKey}`;
+  }
 
   const res = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
     method,
-    headers: {
-      apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
-      'Content-Type': 'application/json',
-      Prefer: method === 'POST' ? 'return=representation,resolution=merge-duplicates' : 'return=representation',
-    },
+    headers,
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    console.error(`[meta-webhook] Supabase ${method} ${path} failed (${res.status}):`, errText.slice(0, 300));
+    return null;
+  }
   return res.json().catch(() => null);
 }
 
 async function sendMessengerReply(psid, text, imageUrl) {
   const pageToken = (process.env.META_PAGE_ACCESS_TOKEN || '').trim();
-  if (!pageToken || !psid) return;
+  if (!pageToken || !psid) {
+    console.error('[meta-webhook] Missing META_PAGE_ACCESS_TOKEN or psid');
+    return;
+  }
 
-  await fetch(`https://graph.facebook.com/v20.0/me/messages?access_token=${encodeURIComponent(pageToken)}`, {
+  const textRes = await fetch(`https://graph.facebook.com/v20.0/me/messages?access_token=${encodeURIComponent(pageToken)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -46,9 +60,13 @@ async function sendMessengerReply(psid, text, imageUrl) {
       message: { text },
     }),
   });
+  if (!textRes.ok) {
+    const errText = await textRes.text().catch(() => '');
+    console.error(`[meta-webhook] Messenger text reply failed (${textRes.status}):`, errText.slice(0, 300));
+  }
 
   if (imageUrl) {
-    await fetch(`https://graph.facebook.com/v20.0/me/messages?access_token=${encodeURIComponent(pageToken)}`, {
+    const imgRes = await fetch(`https://graph.facebook.com/v20.0/me/messages?access_token=${encodeURIComponent(pageToken)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -62,6 +80,10 @@ async function sendMessengerReply(psid, text, imageUrl) {
         },
       }),
     });
+    if (!imgRes.ok) {
+      const errText = await imgRes.text().catch(() => '');
+      console.error(`[meta-webhook] Messenger image reply failed (${imgRes.status}):`, errText.slice(0, 300));
+    }
   }
 }
 
